@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -134,13 +134,15 @@ h2 svg.i{width:15px;height:15px;color:var(--acc2)}
 
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 7px;color:#cfd8f0}label:first-child{margin-top:0}
 .hint{display:block;color:var(--mut);font-size:12px;margin:-3px 0 7px}
-input,textarea{width:100%;background:rgba(5,10,25,.45);border:1px solid var(--stroke);border-radius:14px;padding:13px 14px;outline:none;transition:border .2s,box-shadow .2s}
+input,textarea{font-size:16px;width:100%;background:rgba(5,10,25,.45);border:1px solid var(--stroke);border-radius:14px;padding:13px 14px;outline:none;transition:border .2s,box-shadow .2s}
 input:focus,textarea:focus{border-color:var(--acc2);box-shadow:0 0 0 4px rgba(59,130,246,.18)}
 input::placeholder,textarea::placeholder{color:var(--dim)}
 .money{position:relative}.money span{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:700;font-size:18px}
 input.big{font-size:32px;font-weight:800;text-align:center;padding:16px 16px 16px 48px;letter-spacing:-.02em}
 textarea{min-height:130px;resize:vertical}
-input[type=date]{color-scheme:dark;min-height:52px}
+input[type=date]{color-scheme:dark;min-height:54px;-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;text-align:left;line-height:26px}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
+.datewrap{position:relative}.datewrap svg.i{position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--acc2);pointer-events:none}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:10px 14px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--stroke);font-weight:600;color:var(--mut);font-size:14px}
@@ -154,7 +156,8 @@ input[type=date]{color-scheme:dark;min-height:52px}
 .mood.on{border-color:var(--c);color:var(--tx);box-shadow:0 0 0 1px var(--c),0 12px 30px -12px var(--c)}
 
 /* nav */
-.nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(440px,calc(100% - 40px));display:flex;align-items:center;padding:10px 6px 8px;z-index:5;border-radius:26px;background:rgba(14,22,44,.72)}
+.fade-b{position:fixed;left:0;right:0;bottom:0;height:calc(env(safe-area-inset-bottom) + 160px);background:linear-gradient(to bottom,rgba(6,10,20,0) 0%,rgba(6,10,20,.75) 45%,rgba(6,10,20,.96) 75%);pointer-events:none;z-index:4}
+.nav{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 14px);width:min(440px,calc(100% - 40px));display:flex;align-items:center;padding:10px 6px 8px;z-index:5;border-radius:26px;background:rgba(14,22,44,.88)}
 .nav button{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;font-size:10.5px;font-weight:600;color:var(--mut);padding:4px 0;position:relative}
 .nav button.on{color:#fff}.nav button.on svg.i{color:var(--acc2)}
 .nav button.on::after{content:"";position:absolute;top:-8px;width:18px;height:3px;border-radius:3px;background:var(--acc2);box-shadow:0 0 12px var(--acc2)}
@@ -218,6 +221,7 @@ input[type=date]{color-scheme:dark;min-height:52px}
 <body>
 <div class="bgfx"><i></i><i></i><i></i></div>
 <div class="app" id="main"></div>
+<div class="fade-b"></div>
 <nav class="nav glass" id="nav"></nav>
 <div class="wz" id="wz"><div class="wzh" id="wzh"></div><div class="wzb" id="wzbody"></div><div class="wzf" id="wzf"></div></div>
 <div class="toast glass" id="toast"></div>
@@ -604,7 +608,7 @@ let wz=null;
 const emptyDay = () => ({ plat:{}, km:0, hours:0, fuel:0, fuelType:S.settings.fuelType, food:0, other:0, otherDesc:'', mood:'', notes:'' });
 const money = (path,val,id='') => `<div class="money"><span>R$</span><input class="big" ${id?`id="${id}"`:''} inputmode="decimal" placeholder="0,00" data-path="${path}" value="${fv(val)}"></div>`;
 const STEPS = [
-  { t:'Data', s:'Escolha o dia do lançamento', ic:'calendar', c:'#3b82f6', r:()=>`<div class="glass card"><label>Data dos lançamentos</label><input type="date" value="${wz.date}" max="${today()}" onchange="wzDate(this.value)"></div>
+  { t:'Data', s:'Escolha o dia do lançamento', ic:'calendar', c:'#3b82f6', r:()=>`<div class="glass card"><label>Data dos lançamentos</label><div class="datewrap"><input type="date" value="${wz.date}" max="${today()}" onchange="wzDate(this.value)">${I('calendar')}</div></div>
       ${S.days[wz.date]?`<div class="note glass">${I('info')}<span>Esse dia já tem lançamento — você está editando ele.</span></div>`:''}` },
   { t:'Ganhos', s:'Quanto entrou em cada plataforma', ic:'wallet', c:'#22d3ee', r:d=>S.settings.platforms.map(p=>{ const o=d.plat[p]||{}; return `
       <div class="glass card"><div class="line" style="padding-top:0;margin-bottom:8px"><span class="l"><i class="pdot" style="background:${pcolor(p)};width:12px;height:12px"></i><b>${esc(p)}</b></span></div>
@@ -615,13 +619,13 @@ const STEPS = [
       <label>Horas trabalhadas</label><input inputmode="decimal" placeholder="Ex.: 8:30 ou 8,5" data-path="hours" data-t="h" value="${d.hours?hfmt(d.hours).replace('h',''):''}">
       <label>KM rodados no dia</label><input inputmode="decimal" placeholder="Ex.: 180" data-path="km" value="${fv(d.km)}"></div>
       <div class="note glass">${I('info')}<span>Dica: anote o hodômetro quando sair e quando voltar.</span></div>` },
-  { t:'Combustível', s:'Quanto gastou de combustível', ic:'fuel', c:'#f59e0b', r:d=>`<div class="glass card">
-      <label>Valor gasto</label>${money('fuel',d.fuel,'fuelv')}
+  { t:'Combustível', s:'Calculado pelos km rodados no dia', ic:'fuel', c:'#f59e0b', r:d=>`<div class="glass card">
       <label>Tipo</label><div class="chips">${['Gasolina','Etanol','GNV','Diesel','Elétrico'].map(t=>`<button type="button" class="chip ${d.fuelType===t?'on':''}" onclick="wzSet('fuelType','${t}')">${t}</button>`).join('')}</div></div>
-      <div class="or">ou estime</div>
-      <div class="glass card"><div class="row2"><div><label>KM/L</label><input id="ekml" inputmode="decimal" value="${fv(S.settings.kmL)}" oninput="est()"></div>
-      <div><label>R$ / litro</label><input id="eprice" inputmode="decimal" value="${fv(S.settings.fuelPrice)}" oninput="est()"></div></div>
-      <p class="muted" id="estout" style="margin:14px 0;text-align:center"></p><button type="button" class="btn ghost w" onclick="useEst()">${I('sparkles')}Usar estimativa</button></div>`, after:()=>est() },
+      <div class="glass card"><div class="row2"><div><label>Consumo (km/L)</label><input id="ekml" inputmode="decimal" data-path="kmL" value="${fv(d.kmL||S.settings.kmL)}" oninput="est()"></div>
+      <div><label>Preço do litro</label><input id="eprice" inputmode="decimal" data-path="fuelPrice" value="${fv(d.fuelPrice||S.settings.fuelPrice)}" oninput="est()"></div></div>
+      <div style="text-align:center;margin-top:20px"><small class="muted" style="letter-spacing:.16em;font-weight:700">GASTO COM COMBUSTÍVEL</small>
+      <div id="estval" style="font-size:36px;font-weight:800;letter-spacing:-.03em;margin:4px 0">R$ 0,00</div><small class="muted" id="estout"></small></div></div>
+      <div class="note glass">${I('info')}<span>Consumo e preço ficam salvos para os próximos dias — só ajuste quando mudar.</span></div>`, after:()=>est() },
   { t:'Outros gastos', s:'Alimentação e demais custos do dia', ic:'receipt', c:'#fb7185', r:d=>`<div class="glass card">
       <label>Alimentação</label>${money('food',d.food)}
       <label>Outros gastos</label><input inputmode="decimal" placeholder="R$ 0,00" data-path="other" value="${fv(d.other)}">
@@ -630,7 +634,7 @@ const STEPS = [
       `<button type="button" class="glass mood ${d.mood===k?'on':''}" style="--c:${c}" onclick="wzSet('mood','${d.mood===k?'':k}')">${IC(ic,c)}${l}</button>`).join('')}</div>` },
   { t:'Observações', s:'Opcional — um diário da jornada', ic:'pencil', c:'#60a5fa', r:d=>`<div class="glass card"><textarea data-path="notes" data-t="text" maxlength="1000" placeholder="Ex.: chuva à tarde, trânsito tranquilo de manhã, corrida longa pro aeroporto…">${esc(d.notes)}</textarea></div>
       <div class="note glass">${I('book')}<span>Ajuda a entender no fim do mês por que um dia foi bom ou ruim.</span></div>` },
-  { t:'Resumo', s:'Confira antes de salvar', ic:'check', c:'#3b82f6', r:d=>{ const c=dayCalc(d); return `
+  { t:'Resumo', s:'Confira antes de salvar', ic:'check', c:'#3b82f6', r:d=>{ d.fuel=+fuelCalc(d).toFixed(2); const c=dayCalc(d); return `
       <div class="glass hero"><div class="lbl">LUCRO LÍQUIDO</div><small class="muted" style="position:relative;text-transform:capitalize">${longDate(wz.date)}</small>
       <div class="big ${c.net>=0?'':'neg'}">${N(c.net)}</div>
       <div class="two"><div class="mini">${IC('arrowUp','#7dd3fc',1)}<div><small>Receita</small><b class="pos">${brl(c.rev)}</b></div></div><div class="mini">${IC('arrowDown','#fb7185',1)}<div><small>Despesas</small><b class="neg">${brl(c.exp+c.fixed)}</b></div></div></div></div>
@@ -664,13 +668,14 @@ function wzSkip(){ wz.step++; wz.dir=1; renderWz(); }
 function wzNav(dir){ readStep(); if(dir>0 && wz.step===STEPS.length-1) return saveWz(); wz.step=Math.max(0,wz.step+dir); wz.dir=dir; renderWz(); }
 function saveWz(){
   for(const [p,o] of Object.entries(wz.d.plat)) if(!o.v && !o.c && !o.r) delete wz.d.plat[p];
-  S.days[wz.date]=wz.d; sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
+  const d=wz.d; d.kmL=d.kmL||S.settings.kmL; d.fuelPrice=d.fuelPrice||S.settings.fuelPrice; d.fuel=+fuelCalc(d).toFixed(2);
+  S.settings.kmL=d.kmL; S.settings.fuelPrice=d.fuelPrice; if(d.fuelType) S.settings.fuelType=d.fuelType;
+  S.days[wz.date]=d; sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
 }
-function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout');
-  if(!km){ o.textContent='Informe os km na etapa "Jornada" para estimar.'; return 0; }
-  if(!kml||!pr){ o.textContent='Preencha consumo e preço.'; return 0; }
-  const v=km/kml*pr; o.innerHTML=`${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)} = <b style="color:var(--tx);font-size:18px">${brl(v)}</b>`; return v; }
-function useEst(){ const v=est(); if(!v) return; $('#fuelv').value=fv(v); toast('Estimativa aplicada','sparkles'); }
+const fuelCalc = d => { const kml=d.kmL||S.settings.kmL, pr=d.fuelPrice||S.settings.fuelPrice; return d.km&&kml ? d.km/kml*pr : 0; };
+function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval');
+  const val = km&&kml ? km/kml*pr : 0; v.textContent=brl(val);
+  o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)}`; return val; }
 
 render(true);
 </script>
