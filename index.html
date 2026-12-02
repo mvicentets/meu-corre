@@ -150,6 +150,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:10px 14px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--stroke);font-weight:600;color:var(--mut);font-size:14px}
+.fuelchips{display:grid;grid-template-columns:1fr 1fr}.fuelchips .chip{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px}.fuelchips svg.i{width:18px;height:18px}
 .chip.on{border-color:var(--acc2);color:#fff;background:rgba(59,130,246,.22)}
 .or{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:11px;letter-spacing:.2em;text-transform:uppercase;margin:16px 4px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--stroke)}
@@ -294,6 +295,13 @@ const KEY = 'meucorre.v1';
 const DEF = { settings:{ name:'', fixedMonthly:0, workDays:26, goal:3000, kmL:10, fuelPrice:5.89, fuelType:'Gasolina', platforms:['Uber','99','inDrive','Particular'] }, days:{} };
 const SYNC0 = () => ({ dirty:{}, del:{}, setDirty:0, last:0, first:true });
 let S = load();
+const FUELS = ['Gasolina','Etanol'], FCOL = { Gasolina:'#f59e0b', Etanol:'#22d3ee' };
+function migrateFuels(){ const st=S.settings;
+  if(!st.fuels||!st.fuels.Gasolina||!st.fuels.Etanol){ const k=st.kmL||10;
+    st.fuels={ Gasolina:{ kmL:k, price:st.fuelPrice||5.89 }, Etanol:{ kmL:+(k*0.7).toFixed(1), price:3.99 }, ...(st.fuels||{}) }; }
+  if(!FUELS.includes(st.fuelType)) st.fuelType='Gasolina'; }
+migrateFuels();
+const fuelOf = t => S.settings.fuels[FUELS.includes(t)?t:'Gasolina'];
 function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:r.days||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){} return { ...JSON.parse(JSON.stringify(DEF)), sync:SYNC0() }; }
 function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não foi possível salvar neste navegador','info'); } }
 function save(){ saveLocal(); scheduleSync(); }
@@ -500,6 +508,9 @@ function painel(){
       ${falta>0&&mi.expWork>=.5?`<small class="muted" style="display:block;margin-top:6px">Precisa de <b style="color:var(--tx)">${brl(falta/mi.expWork)}</b> por dia nos ~${Math.round(mi.expWork)} dias de trabalho restantes</small>`:''}
     </div></div>`:`<span class="muted">Defina sua meta em Ajustes.</span>`}</div>
 
+  <h2>${I('fuel')}Gasolina ou etanol?</h2>
+  ${fuelCard()}
+
   ${a.n?`<h2>${I('pie')}Receita por plataforma</h2><div class="glass card">${bars||'<span class="muted">Sem receita</span>'}</div>
   <h2>${I('receipt')}Para onde foi o dinheiro</h2><div class="glass card">${exps||'<span class="muted">Sem despesas</span>'}</div>`:''}`;
 }
@@ -572,6 +583,29 @@ function rel(){
   </div>`;
 }
 
+/* ================= GASOLINA × ETANOL ================= */
+function fuelVerdict(){
+  const g=S.settings.fuels.Gasolina, e=S.settings.fuels.Etanol;
+  if(!g.kmL||!g.price||!e.kmL||!e.price) return `<span class="muted">Preencha consumo e preço dos dois combustíveis.</span>`;
+  const cg=g.price/g.kmL, ce=e.price/e.kmL, best=ce<cg?'Etanol':'Gasolina', eco=Math.abs(cg-ce)*100;
+  const limit=g.price*e.kmL/g.kmL, ratio=e.kmL/g.kmL*100, cur=e.price/g.price*100, tie=Math.abs(cg-ce)<0.0005;
+  return `<div style="display:flex;align-items:center;gap:14px">${IC('fuel',FCOL[best])}<div><small class="muted">${tie?'Hoje tanto faz':'Hoje compensa abastecer com'}</small><div style="font-size:24px;font-weight:800;letter-spacing:-.02em;color:${tie?'var(--tx)':FCOL[best]}">${tie?'Empate':best}</div></div></div>
+    <div class="two" style="margin-top:14px">
+      ${FUELS.map(t=>{ const c=t==='Gasolina'?cg:ce; return `<div class="mini" style="${!tie&&t===best?`border-color:${FCOL[t]}66`:''}"><span class="pdot" style="background:${FCOL[t]}"></span><div><small>${t}</small><b>${brl(c)}<small style="display:inline;font-weight:500"> /km</small></b></div></div>`; }).join('')}
+    </div>
+    <div class="note glass" style="margin:12px 0 0">${I('info')}<span>${tie?'':`Economia de <b style="color:var(--tx)">${brl(eco)}</b> a cada 100 km. `}O etanol vale a pena até <b style="color:var(--tx)">${brl(limit)}</b> o litro (${fmt(ratio,0)}% da gasolina no seu carro — hoje está em ${fmt(cur,0)}%).</span></div>`;
+}
+function fuelCard(){
+  const f=S.settings.fuels;
+  return `<div class="glass card"><div id="fcres">${fuelVerdict()}</div>
+    <div class="row2" style="margin-top:6px">${FUELS.map(t=>`<div><div class="line" style="padding:12px 0 0;border:0"><span class="l"><span class="pdot" style="background:${FCOL[t]}"></span><b>${t}</b></span></div>
+      <label>km/L</label><input inputmode="decimal" data-fuel="${t}" data-k="kmL" value="${fv(f[t].kmL)}" oninput="fuelEdit(this)" onchange="fuelSave()">
+      <label>R$ / litro</label><input inputmode="decimal" data-fuel="${t}" data-k="price" value="${fv(f[t].price)}" oninput="fuelEdit(this)" onchange="fuelSave()"></div>`).join('')}</div>
+    <small class="muted" style="display:block;margin-top:12px">Atualize o preço quando passar no posto. O consumo é o que o seu carro faz com cada um.</small></div>`;
+}
+function fuelEdit(el){ S.settings.fuels[el.dataset.fuel][el.dataset.k]=num(el.value); $('#fcres').innerHTML=fuelVerdict(); }
+function fuelSave(){ markSet(); save(); toast('Combustíveis atualizados','fuel'); }
+
 /* ================= LANÇAMENTOS ================= */
 function shiftMonth(n){ const d=parseISO(lancMonth+'-01'); d.setMonth(d.getMonth()+n); lancMonth=iso(d).slice(0,7); render(true); }
 function delDay(k){ if(!confirm('Excluir o lançamento de '+longDate(k)+'?')) return; delete S.days[k]; markDel(k); save(); render(false); toast('Lançamento excluído','trash'); }
@@ -600,7 +634,8 @@ function mais(){
   ${sec('smile','#60a5fa','Perfil',`<label>Seu nome</label><input data-s="name" data-t="str" value="${esc(s.name)}" placeholder="Como quer ser chamado">`)}
   ${sec('target','#7dd3fc','Meta',F('goal','Meta mensal de lucro líquido (R$)','Usada no anel de meta e na projeção.'))}
   ${sec('building','#818cf8','Custos fixos',F('fixedMonthly','Custos fixos por mês (R$)','Parcela/aluguel do carro, seguro, IPVA ÷ 12, internet, manutenção média…')+F('workDays','Dias de trabalho por mês','O fixo é dividido por esse número e descontado em cada dia lançado.','26','numeric')+(s.workDays&&s.fixedMonthly?`<div class="note glass" style="margin:12px 0 0">${I('info')}<span>= <b style="color:var(--tx)">${brl(s.fixedMonthly/s.workDays)}</b> por dia trabalhado</span></div>`:''))}
-  ${sec('car','#22d3ee','Carro',`<div class="row2"><div>${F('kmL','Consumo (km/L)')}</div><div>${F('fuelPrice','Preço do litro')}</div></div>`)}
+  <h2>${I('fuel')}Combustíveis</h2>
+  ${fuelCard()}
   ${sec('layers','#a78bfa','Plataformas',`<label>Separadas por vírgula</label><input data-s="platforms" data-t="text" value="${esc(s.platforms.join(', '))}">`)}
   <button class="btn w" onclick="saveSettings()">${I('check')}Salvar ajustes</button>
   <h2>${I('cloud')}Nuvem</h2>
@@ -625,8 +660,8 @@ function saveSettings(){
 }
 function exportData(){ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`meu-corre-backup-${today()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); toast('Backup exportado','download'); }
 function importData(f){ if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const j=JSON.parse(r.result); if(!j.days) throw 0;
-  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days,sync:S.sync}; Object.keys(S.days).forEach(markDay); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
-function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days); S={...JSON.parse(JSON.stringify(DEF)),sync:S.sync}; ks.forEach(markDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
+  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days,sync:S.sync}; migrateFuels(); Object.keys(S.days).forEach(markDay); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
+function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days); S={...JSON.parse(JSON.stringify(DEF)),sync:S.sync}; migrateFuels(); ks.forEach(markDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
 
 /* ================= ASSISTENTE DE LANÇAMENTO ================= */
 let wz=null;
@@ -644,13 +679,13 @@ const STEPS = [
       <label>Horas trabalhadas</label><input inputmode="decimal" placeholder="Ex.: 8:30 ou 8,5" data-path="hours" data-t="h" value="${d.hours?hfmt(d.hours).replace('h',''):''}">
       <label>KM rodados no dia</label><input inputmode="decimal" placeholder="Ex.: 180" data-path="km" value="${fv(d.km)}"></div>
       <div class="note glass">${I('info')}<span>Dica: anote o hodômetro quando sair e quando voltar.</span></div>` },
-  { t:'Combustível', s:'Calculado pelos km rodados no dia', ic:'fuel', c:'#f59e0b', r:d=>`<div class="glass card">
-      <label>Tipo</label><div class="chips">${['Gasolina','Etanol','GNV','Diesel','Elétrico'].map(t=>`<button type="button" class="chip ${d.fuelType===t?'on':''}" onclick="wzSet('fuelType','${t}')">${t}</button>`).join('')}</div></div>
-      <div class="glass card"><div class="row2"><div><label>Consumo (km/L)</label><input id="ekml" inputmode="decimal" data-path="kmL" value="${fv(d.kmL||S.settings.kmL)}" oninput="est()"></div>
-      <div><label>Preço do litro</label><input id="eprice" inputmode="decimal" data-path="fuelPrice" value="${fv(d.fuelPrice||S.settings.fuelPrice)}" oninput="est()"></div></div>
-      <div style="text-align:center;margin-top:20px"><small class="muted" style="letter-spacing:.16em;font-weight:700">GASTO COM COMBUSTÍVEL</small>
+  { t:'Combustível', s:'Calculado pelos km rodados no dia', ic:'fuel', c:'#f59e0b', r:d=>{ const ft=FUELS.includes(d.fuelType)?d.fuelType:'Gasolina', f=fuelOf(ft); d.fuelType=ft; return `<div class="glass card">
+      <label>Abasteceu com</label><div class="chips fuelchips">${FUELS.map(t=>`<button type="button" class="chip ${ft===t?'on':''}" onclick="wzFuel('${t}')">${I('fuel')}${t}</button>`).join('')}</div></div>
+      <div class="glass card"><div class="row2"><div><label>Consumo (km/L)</label><input id="ekml" inputmode="decimal" data-path="kmL" value="${fv(d.kmL||f.kmL)}" oninput="est()"></div>
+      <div><label>Preço do litro</label><input id="eprice" inputmode="decimal" data-path="fuelPrice" value="${fv(d.fuelPrice||f.price)}" oninput="est()"></div></div>
+      <div style="text-align:center;margin-top:20px"><small class="muted" style="letter-spacing:.16em;font-weight:700">GASTO COM ${ft.toUpperCase()}</small>
       <div id="estval" style="font-size:36px;font-weight:800;letter-spacing:-.03em;margin:4px 0">R$ 0,00</div><small class="muted" id="estout"></small></div></div>
-      <div class="note glass">${I('info')}<span>Consumo e preço ficam salvos para os próximos dias — só ajuste quando mudar.</span></div>`, after:()=>est() },
+      <div id="altout"></div>`; }, after:()=>est() },
   { t:'Outros gastos', s:'Alimentação e demais custos do dia', ic:'receipt', c:'#fb7185', r:d=>`<div class="glass card">
       <label>Alimentação</label>${money('food',d.food)}
       <label>Outros gastos</label><input inputmode="decimal" placeholder="R$ 0,00" data-path="other" value="${fv(d.other)}">
@@ -687,20 +722,27 @@ function readStep(){
     let o=wz.d; for(let i=0;i<p.length-1;i++){ o[p[i]]=o[p[i]]||{}; o=o[p[i]]; } o[p[p.length-1]]=v;
   });
 }
+function wzFuel(t){ readStep(); const f=fuelOf(t); wz.d.fuelType=t; wz.d.kmL=f.kmL; wz.d.fuelPrice=f.price; wz.dir=0; renderWz(); }
 function wzSet(k,v){ readStep(); wz.d[k]=v; wz.dir=0; renderWz(); }
 function wzDate(v){ if(!v) return; wz.date=v; if(S.days[v]) wz.d=JSON.parse(JSON.stringify(S.days[v])); wz.dir=0; renderWz(); }
 function wzSkip(){ wz.step++; wz.dir=1; renderWz(); }
 function wzNav(dir){ readStep(); if(dir>0 && wz.step===STEPS.length-1) return saveWz(); wz.step=Math.max(0,wz.step+dir); wz.dir=dir; renderWz(); }
 function saveWz(){
   for(const [p,o] of Object.entries(wz.d.plat)) if(!o.v && !o.c && !o.r) delete wz.d.plat[p];
-  const d=wz.d; d.kmL=d.kmL||S.settings.kmL; d.fuelPrice=d.fuelPrice||S.settings.fuelPrice; d.fuel=+fuelCalc(d).toFixed(2);
-  if(S.settings.kmL!==d.kmL||S.settings.fuelPrice!==d.fuelPrice||S.settings.fuelType!==d.fuelType){ S.settings.kmL=d.kmL; S.settings.fuelPrice=d.fuelPrice; if(d.fuelType) S.settings.fuelType=d.fuelType; markSet(); }
+  const d=wz.d; if(!FUELS.includes(d.fuelType)) d.fuelType=S.settings.fuelType; const F=fuelOf(d.fuelType);
+  d.kmL=d.kmL||F.kmL; d.fuelPrice=d.fuelPrice||F.price; d.fuel=+fuelCalc(d).toFixed(2);
+  if(F.kmL!==d.kmL||F.price!==d.fuelPrice||S.settings.fuelType!==d.fuelType){ F.kmL=d.kmL; F.price=d.fuelPrice; S.settings.fuelType=d.fuelType; markSet(); }
   S.days[wz.date]=d; markDay(wz.date); sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
 }
-const fuelCalc = d => { const kml=d.kmL||S.settings.kmL, pr=d.fuelPrice||S.settings.fuelPrice; return d.km&&kml ? d.km/kml*pr : 0; };
-function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval');
+const fuelCalc = d => { const f=fuelOf(d.fuelType), kml=d.kmL||f.kmL, pr=d.fuelPrice||f.price; return d.km&&kml ? d.km/kml*pr : 0; };
+function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval'), alt=$('#altout');
   const val = km&&kml ? km/kml*pr : 0; v.textContent=brl(val);
-  o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)}`; return val; }
+  o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)}`;
+  const ot = wz.d.fuelType==='Etanol'?'Gasolina':'Etanol', of=fuelOf(ot);
+  if(km && val && of.kmL && of.price){ const av=km/of.kmL*of.price, diff=av-val, better=diff>0.005;
+    alt.innerHTML=`<div class="note glass" style="border-color:${better?'rgba(125,211,252,.35)':'rgba(251,113,133,.35)'}">${IC(better?'check':'info',better?'#7dd3fc':'#fb7185',1)}<span>Se fosse com <b style="color:var(--tx)">${ot.toLowerCase()}</b> (${fmt(of.kmL)} km/L a ${brl(of.price)}), o gasto seria <b style="color:var(--tx)">${brl(av)}</b>.<br>${Math.abs(diff)<0.005?'Dá na mesma hoje.':better?`Você <b class="pos">economizou ${brl(diff)}</b> abastecendo com ${wz.d.fuelType.toLowerCase()}.`:`Com ${ot.toLowerCase()} você <b class="neg">gastaria ${brl(-diff)} a menos</b>.`}</span></div>`;
+  } else alt.innerHTML='';
+  return val; }
 
 /* ================= NUVEM (Supabase) ================= */
 const SB_URL='https://feiijhcgwmiqghfpkrfc.supabase.co', SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlaWlqaGNnd21pcWdoZnBrcmZjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNzE2MzgsImV4cCI6MjExMTc0NzYzOH0.XYedJp7U-RrnRsHMs-F3IV_w4AiAp4mYksJNU4y8pVs';
@@ -732,7 +774,7 @@ async function sync(manual){
       if(r.deleted){ if(S.days[k] && lt<=t){ delete S.days[k]; changed=true; } }
       else if(!S.days[k] || lt<t){ S.days[k]={...r.data,_u:t}; changed=true; } }
     const {data:rs,error:e2}=await sb.from('settings').select('data,updated_at').maybeSingle(); if(e2) throw e2;
-    if(rs && !S.sync.setDirty){ const t=Date.parse(rs.updated_at); if((S.settings._u||0)<t){ S.settings={...DEF.settings,...rs.data,_u:t}; changed=true; } }
+    if(rs && !S.sync.setDirty){ const t=Date.parse(rs.updated_at); if((S.settings._u||0)<t){ S.settings={...DEF.settings,...rs.data,_u:t}; migrateFuels(); changed=true; } }
     S.sync.first=false; S.sync.last=Date.now(); saveLocal(); setSync('ok');
     if(changed && !wz) render(false);
     if(manual) toast('Tudo sincronizado','cloud');
