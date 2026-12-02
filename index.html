@@ -12,6 +12,7 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <style>
 :root{
   --bg:#060a14;--glass:rgba(148,178,255,.06);--glass2:rgba(148,178,255,.10);--stroke:rgba(160,190,255,.12);--stroke2:rgba(160,190,255,.22);
@@ -218,6 +219,14 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .toast{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 100px);transform:translateX(-50%) translateY(20px);display:flex;align-items:center;gap:8px;padding:11px 16px;border-radius:14px;font-weight:600;font-size:14px;opacity:0;transition:.3s var(--ease);pointer-events:none;z-index:30;white-space:nowrap}
 .toast svg.i{color:var(--sky)}
 .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.login{min-height:calc(100vh - 60px);display:flex;flex-direction:column;justify-content:center}
+.login .logo{width:84px;height:84px;border-radius:24px;margin:0 auto 18px;display:block;box-shadow:0 16px 40px -12px rgba(59,130,246,.8)}
+.login h1{text-align:center}.login p.sub{text-align:center;color:var(--mut);margin:6px 0 24px}
+.err{color:var(--rose);font-size:13px;min-height:18px;margin-top:10px;text-align:center}
+.linkbtn{display:block;margin:16px auto 0;color:var(--mut);font-size:13px;text-decoration:underline}
+.cloud{position:relative}.cloud::after{content:"";position:absolute;top:9px;right:9px;width:8px;height:8px;border-radius:50%;background:var(--dim);box-shadow:0 0 0 2px var(--bg)}
+.cloud.ok::after{background:#34d399}.cloud.sync::after{background:var(--acc2);animation:blink 1s infinite}.cloud.err::after{background:var(--rose)}.cloud.off::after{background:var(--amb)}
+@keyframes blink{50%{opacity:.2}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}.draw{stroke-dashoffset:0}}
 </style>
 </head>
@@ -271,6 +280,9 @@ const ICONS = {
   book:'<path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2zM22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/>',
   zap:'<path d="M13 2 3 14h9l-1 8 10-12h-9z"/>',
   layers:'<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5M2 12l10 5 10-5"/>',
+  cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
+  logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
+  refresh:'<path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/>',
   shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 const I = (n, cls='') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[n]||''}</svg>`;
@@ -280,9 +292,14 @@ const IC = (n, c, sm) => `<span class="ic ${sm?'sm':''}" style="--c:${c}">${I(n)
 const $ = s => document.querySelector(s);
 const KEY = 'meucorre.v1';
 const DEF = { settings:{ name:'', fixedMonthly:0, workDays:26, goal:3000, kmL:10, fuelPrice:5.89, fuelType:'Gasolina', platforms:['Uber','99','inDrive','Particular'] }, days:{} };
+const SYNC0 = () => ({ dirty:{}, del:{}, setDirty:0, last:0, first:true });
 let S = load();
-function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:r.days||{} }; }catch(e){} return JSON.parse(JSON.stringify(DEF)); }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não foi possível salvar neste navegador','info'); } }
+function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:r.days||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){} return { ...JSON.parse(JSON.stringify(DEF)), sync:SYNC0() }; }
+function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não foi possível salvar neste navegador','info'); } }
+function save(){ saveLocal(); scheduleSync(); }
+const markDay = k => { const t=Date.now(); if(S.days[k]) S.days[k]._u=t; S.sync.dirty[k]=t; delete S.sync.del[k]; };
+const markDel = k => { S.sync.del[k]=Date.now(); delete S.sync.dirty[k]; };
+const markSet = () => { S.settings._u=Date.now(); S.sync.setDirty=S.settings._u; };
 
 /* ================= UTIL ================= */
 const brl = n => (n < -0.004 ? '-' : '') + 'R$ ' + Math.abs(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -452,7 +469,7 @@ function painel(){
 
   return `
   <div class="top"><div class="hi"><div class="avatar">${esc((S.settings.name||'M')[0].toUpperCase())}</div><div><small>${greet()},</small><h1 style="font-size:22px">${esc(S.settings.name||'Motorista')}</h1></div></div>
-    <button class="iconbtn glass" onclick="go('rel')" aria-label="Relatórios">${I('chart')}</button></div>
+    <div style="display:flex;gap:10px">${sb?`<button class="iconbtn glass cloud ${syncState}" id="cloudbtn" onclick="${user?'sync(true)':'showLogin()'}" aria-label="Sincronizar">${I('cloud')}</button>`:''}<button class="iconbtn glass" onclick="go('rel')" aria-label="Relatórios">${I('chart')}</button></div></div>
   <div class="glass"><div class="strip"><button class="arrow" onclick="selDay(addDays('${sel}',-7))">${I('chevL')}</button>${strip}<button class="arrow" onclick="selDay(addDays('${sel}',7))">${I('chevR')}</button></div></div>
   <div class="seg glass"><i class="pill"></i>${[['dia','Dia'],['semana','Semana'],['mes','Mês']].map(([k,l])=>`<button class="${period===k?'on':''}" onclick="setPeriod('${k}')">${l}</button>`).join('')}</div>
 
@@ -557,7 +574,7 @@ function rel(){
 
 /* ================= LANÇAMENTOS ================= */
 function shiftMonth(n){ const d=parseISO(lancMonth+'-01'); d.setMonth(d.getMonth()+n); lancMonth=iso(d).slice(0,7); render(true); }
-function delDay(k){ if(!confirm('Excluir o lançamento de '+longDate(k)+'?')) return; delete S.days[k]; save(); render(false); toast('Lançamento excluído','trash'); }
+function delDay(k){ if(!confirm('Excluir o lançamento de '+longDate(k)+'?')) return; delete S.days[k]; markDel(k); save(); render(false); toast('Lançamento excluído','trash'); }
 function lanc(){
   const keys=monthKeys(lancMonth).reverse(), a=agg(keys);
   const list=keys.map(k=>{ const d=S.days[k], c=dayCalc(d), md=MOODS[d.mood];
@@ -586,6 +603,11 @@ function mais(){
   ${sec('car','#22d3ee','Carro',`<div class="row2"><div>${F('kmL','Consumo (km/L)')}</div><div>${F('fuelPrice','Preço do litro')}</div></div>`)}
   ${sec('layers','#a78bfa','Plataformas',`<label>Separadas por vírgula</label><input data-s="platforms" data-t="text" value="${esc(s.platforms.join(', '))}">`)}
   <button class="btn w" onclick="saveSettings()">${I('check')}Salvar ajustes</button>
+  <h2>${I('cloud')}Nuvem</h2>
+  <div class="glass card">${!sb?'<span class="muted">Sincronização indisponível (sem conexão ao abrir o app).</span>': user?`
+    <div class="line" style="padding-top:0"><span class="l">${IC('cloud','#34d399',1)}<span>${esc(user.email)}<br><small class="muted" id="syncst">${syncText()}</small></span></span></div>
+    <div class="row2" style="margin-top:12px"><button class="btn ghost" onclick="sync(true)">${I('refresh')}Sincronizar</button><button class="btn ghost" onclick="logout()">${I('logout')}Sair</button></div>`
+    :`<p class="muted" style="margin-bottom:12px"><small>Entre na sua conta para salvar tudo na nuvem e acessar de qualquer aparelho.</small></p><button class="btn w" onclick="showLogin()">${I('cloud')}Entrar</button>`}</div>
   <h2>${I('shield')}Backup</h2>
   <div class="glass card">
     <p class="muted" style="margin-bottom:12px"><small>Os dados ficam só neste aparelho. Exporte um backup de vez em quando (e antes de limpar o Safari).</small></p>
@@ -599,12 +621,12 @@ function saveSettings(){
   document.querySelectorAll('[data-s]').forEach(el=>{ const k=el.dataset.s, t=el.dataset.t;
     S.settings[k] = t==='text' ? el.value.split(',').map(x=>x.trim()).filter(Boolean) : t==='str' ? el.value.trim() : num(el.value); });
   if(!S.settings.platforms.length) S.settings.platforms=[...DEF.settings.platforms];
-  save(); render(false); toast('Ajustes salvos');
+  markSet(); save(); render(false); toast('Ajustes salvos');
 }
 function exportData(){ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`meu-corre-backup-${today()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); toast('Backup exportado','download'); }
 function importData(f){ if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const j=JSON.parse(r.result); if(!j.days) throw 0;
-  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days}; save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
-function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; S=JSON.parse(JSON.stringify(DEF)); save(); render(false); toast('Dados apagados','trash'); }
+  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days,sync:S.sync}; Object.keys(S.days).forEach(markDay); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
+function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days); S={...JSON.parse(JSON.stringify(DEF)),sync:S.sync}; ks.forEach(markDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
 
 /* ================= ASSISTENTE DE LANÇAMENTO ================= */
 let wz=null;
@@ -672,15 +694,84 @@ function wzNav(dir){ readStep(); if(dir>0 && wz.step===STEPS.length-1) return sa
 function saveWz(){
   for(const [p,o] of Object.entries(wz.d.plat)) if(!o.v && !o.c && !o.r) delete wz.d.plat[p];
   const d=wz.d; d.kmL=d.kmL||S.settings.kmL; d.fuelPrice=d.fuelPrice||S.settings.fuelPrice; d.fuel=+fuelCalc(d).toFixed(2);
-  S.settings.kmL=d.kmL; S.settings.fuelPrice=d.fuelPrice; if(d.fuelType) S.settings.fuelType=d.fuelType;
-  S.days[wz.date]=d; sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
+  if(S.settings.kmL!==d.kmL||S.settings.fuelPrice!==d.fuelPrice||S.settings.fuelType!==d.fuelType){ S.settings.kmL=d.kmL; S.settings.fuelPrice=d.fuelPrice; if(d.fuelType) S.settings.fuelType=d.fuelType; markSet(); }
+  S.days[wz.date]=d; markDay(wz.date); sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
 }
 const fuelCalc = d => { const kml=d.kmL||S.settings.kmL, pr=d.fuelPrice||S.settings.fuelPrice; return d.km&&kml ? d.km/kml*pr : 0; };
 function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval');
   const val = km&&kml ? km/kml*pr : 0; v.textContent=brl(val);
   o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)}`; return val; }
 
-render(true);
+/* ================= NUVEM (Supabase) ================= */
+const SB_URL='https://feiijhcgwmiqghfpkrfc.supabase.co', SB_KEY='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImZlaWlqaGNnd21pcWdoZnBrcmZjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTYxNzE2MzgsImV4cCI6MjExMTc0NzYzOH0.XYedJp7U-RrnRsHMs-F3IV_w4AiAp4mYksJNU4y8pVs';
+const sb = (window.supabase && SB_KEY.length>40) ? window.supabase.createClient(SB_URL, SB_KEY, { auth:{ persistSession:true, autoRefreshToken:true, storageKey:'meucorre.auth' } }) : null;
+let user=null, syncing=false, syncState='', syncErr='', syncTimer=null, syncAgain=false;
+function syncText(){ return syncState==='sync'?'Sincronizando…' : syncState==='err'?'Erro: '+syncErr : syncState==='off'?'Sem internet — salvo no aparelho' : S.sync.last?'Sincronizado às '+new Date(S.sync.last).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'Ainda não sincronizado'; }
+function setSync(st,msg=''){ syncState=st; syncErr=msg; const b=$('#cloudbtn'); if(b) b.className='iconbtn glass cloud '+st; const t=$('#syncst'); if(t) t.textContent=syncText(); }
+function scheduleSync(){ if(!sb||!user) return; clearTimeout(syncTimer); syncTimer=setTimeout(()=>sync(), 800); }
+async function sync(manual){
+  if(!sb||!user) return;
+  if(!navigator.onLine){ setSync('off'); if(manual) toast('Sem internet — os dados ficam salvos no aparelho','info'); return; }
+  if(syncing){ syncAgain=true; return; }
+  syncing=true; setSync('sync');
+  try{
+    if(S.sync.first){ for(const k of Object.keys(S.days)) if(!S.sync.dirty[k]) S.sync.dirty[k]=S.days[k]._u||Date.now(); if(!S.sync.setDirty) S.sync.setDirty=Date.now(); }
+    const dirty={...S.sync.dirty}, del={...S.sync.del}, setD=S.sync.setDirty;
+    const rows=[...Object.entries(dirty).filter(([k])=>S.days[k]).map(([k,t])=>({ user_id:user.id, day:k, data:S.days[k], deleted:false, updated_at:new Date(t).toISOString() })),
+                ...Object.entries(del).map(([k,t])=>({ user_id:user.id, day:k, data:{}, deleted:true, updated_at:new Date(t).toISOString() }))];
+    if(rows.length){ const {error}=await sb.from('days').upsert(rows,{onConflict:'user_id,day'}); if(error) throw error; }
+    if(setD){ const {error}=await sb.from('settings').upsert({ user_id:user.id, data:S.settings, updated_at:new Date(setD).toISOString() },{onConflict:'user_id'}); if(error) throw error; }
+    for(const [k,t] of Object.entries(dirty)) if(S.sync.dirty[k]===t) delete S.sync.dirty[k];
+    for(const [k,t] of Object.entries(del)) if(S.sync.del[k]===t) delete S.sync.del[k];
+    if(S.sync.setDirty===setD) S.sync.setDirty=0;
+    // baixar
+    const {data:rd,error:e1}=await sb.from('days').select('day,data,deleted,updated_at'); if(e1) throw e1;
+    let changed=false;
+    for(const r of rd){ const k=r.day, t=Date.parse(r.updated_at); if(S.sync.dirty[k]||S.sync.del[k]) continue;
+      const lt=S.days[k]?._u||0;
+      if(r.deleted){ if(S.days[k] && lt<=t){ delete S.days[k]; changed=true; } }
+      else if(!S.days[k] || lt<t){ S.days[k]={...r.data,_u:t}; changed=true; } }
+    const {data:rs,error:e2}=await sb.from('settings').select('data,updated_at').maybeSingle(); if(e2) throw e2;
+    if(rs && !S.sync.setDirty){ const t=Date.parse(rs.updated_at); if((S.settings._u||0)<t){ S.settings={...DEF.settings,...rs.data,_u:t}; changed=true; } }
+    S.sync.first=false; S.sync.last=Date.now(); saveLocal(); setSync('ok');
+    if(changed && !wz) render(false);
+    if(manual) toast('Tudo sincronizado','cloud');
+  }catch(e){ console.error(e); setSync('err', e.message||'falha'); if(manual) toast('Erro ao sincronizar','info'); }
+  finally{ syncing=false; if(syncAgain){ syncAgain=false; scheduleSync(); } }
+}
+function showLogin(){
+  $('#nav').style.display='none'; $('.fade-b').style.display='none';
+  $('#main').classList.remove('anim');
+  $('#main').innerHTML=`<div class="login anim"><img class="logo" src="apple-touch-icon.png" alt=""><h1>Meu Corre</h1><p class="sub">Entre para salvar seus dados na nuvem</p>
+    <form class="glass card" onsubmit="event.preventDefault();doLogin()">
+      <label>E-mail</label><input id="lemail" type="email" autocomplete="username" inputmode="email" autocapitalize="off" required>
+      <label>Senha</label><input id="lpass" type="password" autocomplete="current-password" required>
+      <button class="btn w" id="lbtn" style="margin-top:20px">${I('cloud')}Entrar</button><div class="err" id="lerr"></div></form>
+    <button class="linkbtn" onclick="skipLogin()">Usar sem conta (só neste aparelho)</button></div>`;
+  [...$('#main .login').children].forEach((c,i)=>c.style.setProperty('--i',i));
+}
+function leaveLogin(){ $('#nav').style.display=''; $('.fade-b').style.display=''; render(true); }
+function skipLogin(){ try{ sessionStorage.setItem('meucorre.skip','1'); }catch(e){} leaveLogin(); }
+async function doLogin(){
+  const b=$('#lbtn'), err=$('#lerr'); b.disabled=true; err.textContent='';
+  const {data,error}=await sb.auth.signInWithPassword({ email:$('#lemail').value.trim(), password:$('#lpass').value });
+  b.disabled=false;
+  if(error){ err.textContent = /invalid/i.test(error.message)?'E-mail ou senha incorretos.':error.message; return; }
+  user=data.user; S.sync.first=true; saveLocal(); leaveLogin(); toast('Conectado'); sync();
+}
+async function logout(){ if(!confirm('Sair da conta? Os dados continuam neste aparelho.')) return; await sb.auth.signOut(); user=null; setSync(''); showLogin(); }
+async function boot(){
+  if(sb){
+    try{ const {data:{session}}=await sb.auth.getSession(); user=session?.user||null; }catch(e){}
+    sb.auth.onAuthStateChange((ev,s)=>{ user=s?.user||null; });
+    let skip=false; try{ skip=sessionStorage.getItem('meucorre.skip')==='1'; }catch(e){}
+    if(!user && !skip){ renderNav(); showLogin(); return; }
+  }
+  render(true);
+  if(sb){ window.addEventListener('online',()=>sync()); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') sync(); }); }
+  if(user) sync();
+}
+boot();
 </script>
 </body>
 </html>
