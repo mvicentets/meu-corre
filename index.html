@@ -297,6 +297,8 @@ const ICONS = {
   card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
   parking:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
   file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
+  gift:'<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C9.5 3 12 8 12 8s2.5-5 4.5-5a2.5 2.5 0 0 1 0 5"/>',
+  flag:'<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1zM4 22v-7"/>',
   shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 const I = (n, cls='') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[n]||''}</svg>`;
@@ -342,7 +344,7 @@ const longDate = k => parseISO(k).toLocaleDateString('pt-BR',{weekday:'long',day
 const shortDate = k => parseISO(k).toLocaleDateString('pt-BR',{day:'2-digit',month:'short'}).replace('.','');
 const monthName = mk => parseISO(mk+'-01').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
 const prevMonth = mk => { const d=parseISO(mk+'-01'); d.setMonth(d.getMonth()-1); return iso(d).slice(0,7); };
-const PCOL = { 'Uber':'#e2e8f0', '99':'#facc15', 'inDrive':'#a3e635', 'Particular':'#818cf8' };
+const PCOL = { 'Gorjetas':'#f472b6', 'Uber':'#e2e8f0', '99':'#facc15', 'inDrive':'#a3e635', 'Particular':'#818cf8' };
 const PAL = ['#22d3ee','#c084fc','#f472b6','#fb923c','#2dd4bf'];
 const pcolor = p => PCOL[p] || PAL[[...p].reduce((a,c)=>a+c.charCodeAt(0),0)%PAL.length];
 const MOODS = { bom:['smile','#38bdf8','Bom'], ok:['meh','#a78bfa','Aceitável'], ruim:['frown','#fb7185','Ruim'] };
@@ -359,6 +361,7 @@ function dayCalc(d){
   if(!d) return null;
   let rev=0,rides=0,rec=0; const per={}, perC={};
   for(const [p,o] of Object.entries(d.plat||{})){ rev+=o.v||0; rides+=o.c||0; rec+=o.r||0; if(o.v){ per[p]=(per[p]||0)+o.v; perC[p]=(perC[p]||0)+(o.c||0); } }
+  const tips=d.tips||0; if(tips){ rev+=tips; per['Gorjetas']=(per['Gorjetas']||0)+tips; }
   const fuel=d.fuel||0, food=d.food||0, other=d.other||0;
   const fixed = S.settings.workDays ? S.settings.fixedMonthly/S.settings.workDays : 0;
   const exp = fuel+food+other+rec;
@@ -387,6 +390,29 @@ function monthInfo(mk){
   const remainDays = last-elapsed, expWork = remainDays*ratio;
   const proj = past ? a.net : a.net + avg*expWork;
   return { y,m,mk,last,elapsed,keys,a,ratio,avg,remainDays,expWork,proj,cur,past };
+}
+function dayTarget(k){
+  const st=S.settings, goal=st.goal||0, wd=st.workDays||26; if(!goal) return null;
+  const mk=k.slice(0,7), [y,m]=mk.split('-').map(Number), last=new Date(y,m,0).getDate();
+  const before=agg(monthKeys(mk).filter(x=>x<k));
+  const remainCal=last-(+k.slice(8))+1, remainWork=Math.max(1,Math.min(remainCal, wd-before.n));
+  const net=Math.max(0,goal-before.net)/remainWork, fixedDay=wd?st.fixedMonthly/wd:0;
+  const from=addDays(k,-30), past=agg(Object.keys(S.days).filter(x=>x>=from&&x<k));
+  const cur=dayCalc(S.days[k]), varReal=!!cur;
+  const varDay = cur ? cur.exp+avulsaOn(k) : past.n ? (past.fuel+past.food+past.other+past.rec)/past.n : 0;
+  return { net, fixedDay, varDay, varReal, gross:net+fixedDay+varDay, remainWork, base:goal/wd, before, varEst:!cur&&!past.n };
+}
+function dayProgress(k, c){
+  const T=dayTarget(k); if(!T||!c) return null;
+  const net=c._av?c.net:c.net-avulsaOn(k), pct=T.net>0? net/T.net*100 : 100;
+  return { T, net, pct, miss:Math.max(0,T.net-net), missPct:Math.max(0,100-pct), extra:Math.max(0,net-T.net) };
+}
+function progressHtml(P){
+  if(!P) return '';
+  const ok=P.pct>=99.95, w=Math.max(0,Math.min(100,P.pct));
+  return `<div style="margin-top:14px"><div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:6px"><span class="muted">Meta do dia: <b style="color:var(--tx)">${brl(P.T.net)}</b> de lucro</span><b class="${ok?'pos':''}">${fmt(P.pct,0)}%</b></div>
+    <div class="bt" style="height:10px;border-radius:8px;background:rgba(255,255,255,.07);overflow:hidden"><div class="bf growx" style="height:100%;border-radius:8px;width:${w}%;background:${ok?'linear-gradient(90deg,#22d3ee,#7dd3fc)':'linear-gradient(90deg,#3b82f6,#818cf8)'}"></div></div>
+    <div style="margin-top:10px;font-size:14px">${ok?`<span class="tag">${I('trophy')}Meta do dia batida${P.extra>0.5?` · +${brl(P.extra)}`:''}</span>`:`<span class="tag warn">${I('flag')}Faltou ${brl(P.miss)} · ${fmt(P.missPct,0)}% da meta</span>`}</div></div>`;
 }
 function costKm30(){ const from=addDays(today(),-30); const a=agg(Object.keys(S.days).filter(k=>k>=from&&k<=today())); return a.km ? (a.fuel+a.rec+a.other+a.fixed)/a.km : 0; }
 const keyOf = (y,m,d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
@@ -471,6 +497,20 @@ const N = (v,f='brl',cls='') => `<span class="${cls}" data-n="${v}" data-f="${f}
 function greet(){ const h=new Date().getHours(); return h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'; }
 
 /* ================= INÍCIO ================= */
+function metaDiaCard(k){
+  const T=dayTarget(k); if(!T) return `<div class="glass card" style="display:flex;align-items:center;gap:12px">${IC('target','#60a5fa',1)}<span class="muted" style="flex:1">Defina sua meta mensal para ver quanto precisa fazer por dia.</span><button class="btn sm" onclick="go('mais')">Definir</button></div>`;
+  const c=dayCalc(S.days[k]), P=c?dayProgress(k,c):null, isT=k===today();
+  return `<div class="glass card" style="position:relative;overflow:hidden">
+    <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px">
+      <div><small class="muted">${isT?'Para bater a meta hoje, fature':'Meta deste dia: faturar'}</small>
+        <div style="font-size:30px;font-weight:800;letter-spacing:-.03em;margin-top:2px">${N(T.gross)}</div>
+        <small class="muted">para sobrar <b style="color:var(--tx)">${brl(T.net)}</b> de lucro</small></div>
+      ${IC('flag','#818cf8')}</div>
+    <div class="chipsrow"><span>${I('wallet')}Lucro ${brl(T.net)}</span><span>${I('building')}Fixos ${brl(T.fixedDay)}</span><span>${I('fuel')}${T.varReal?'Gastos do dia':'Gastos ~'} ${brl(T.varDay)}</span></div>
+    ${c ? `<div style="margin-top:14px;display:flex;justify-content:space-between;font-size:13px"><span class="muted">Faturado</span><b>${brl(c.rev)} <small class="muted">de ${brl(T.gross)} · ${fmt(T.gross?c.rev/T.gross*100:0,0)}%</small></b></div>${progressHtml(P)}`
+        : `<small class="muted" style="display:block;margin-top:12px">Faltam ~${T.remainWork} dias de trabalho no mês. Base sem atraso: ${brl(T.base)}/dia de lucro.${T.varEst?' Gastos variáveis aparecem depois dos primeiros dias lançados.':''}</small>`}
+  </div>`;
+}
 function painel(){
   const mon=mondayOf(sel), lbl=['Seg','Ter','Qua','Qui','Sex','Sáb','Dom'];
   const wkKeys=[...Array(7)].map((_,i)=>addDays(mon,i));
@@ -503,6 +543,7 @@ function painel(){
   <div class="glass"><div class="strip"><button class="arrow" onclick="selDay(addDays('${sel}',-7))">${I('chevL')}</button>${strip}<button class="arrow" onclick="selDay(addDays('${sel}',7))">${I('chevR')}</button></div></div>
   <div class="seg glass"><i class="pill"></i>${[['dia','Dia'],['semana','Semana'],['mes','Mês']].map(([k,l])=>`<button class="${period===k?'on':''}" onclick="setPeriod('${k}')">${l}</button>`).join('')}</div>
 
+  ${period==='dia'?metaDiaCard(sel):''}
   ${a.n===0 ? `<div class="glass card empty">${IC('calendar','#60a5fa')}<b style="color:var(--tx);font-size:17px">Nada lançado ainda</b><p style="margin:6px 0 16px;text-transform:capitalize">${plabel}</p><button class="btn" onclick="openWizard('${sel}')">${I('plus')}Registrar ${period==='dia'?'este dia':'um dia'}</button></div>` : `
   <div class="glass hero">
     <div class="lbl">LUCRO LÍQUIDO</div><small class="muted" style="position:relative;text-transform:capitalize">${plabel}</small>
@@ -641,8 +682,8 @@ function lanc(){
 }
 function lancDias(){
   const keys=dayKeys(lancMonth).reverse(), a=agg(keys);
-  const list=keys.map(k=>{ const d=S.days[k], c=dayCalc(d), md=MOODS[d.mood];
-    const rows=Object.entries(d.plat||{}).filter(([,o])=>o.v).map(([p,o])=>`<div class="line"><span class="l"><i class="pdot" style="background:${pcolor(p)}"></i><span>${esc(p)} <small class="muted">${o.c?o.c+' corridas':''}</small></span></span><b class="pos">+${brl(o.v)}</b></div>`).join('')
+  const list=keys.map(k=>{ const d=S.days[k], c=dayCalc(d), md=MOODS[d.mood]; c.avulsa=avulsaOn(k); c.net-=c.avulsa;
+    const rows=(d.tips?`<div class="line"><span class="l"><i class="pdot" style="background:#f472b6"></i><span>Gorjetas</span></span><b class="pos">+${brl(d.tips)}</b></div>`:'')+Object.entries(d.plat||{}).filter(([,o])=>o.v).map(([p,o])=>`<div class="line"><span class="l"><i class="pdot" style="background:${pcolor(p)}"></i><span>${esc(p)} <small class="muted">${o.c?o.c+' corridas':''}</small></span></span><b class="pos">+${brl(o.v)}</b></div>`).join('')
       + EXP.filter(e=>c[e[0]]>0).map(([kk,l,ic,col])=>`<div class="line"><span class="l">${IC(ic,col,1)}<span>${l}${kk==='fuel'&&d.fuelType?` <small class="muted">${d.fuelType}</small>`:''}${kk==='other'&&d.otherDesc?` <small class="muted">${esc(d.otherDesc)}</small>`:''}</span></span><b class="neg">-${brl(c[kk])}</b></div>`).join('');
     return `<div class="glass card"><div class="dayh"><div class="d">${md?IC(md[0],md[1],1):IC('calendar','#60a5fa',1)}<div><b>${longDate(k)}</b><small class="${c.net>=0?'pos':'neg'}" style="font-weight:700">${brl(c.net)} de lucro</small></div></div>
       <div class="acts"><button class="btn ghost sm" onclick="openWizard('${k}')" aria-label="Editar">${I('pencil')}</button><button class="btn danger sm" onclick="delDay('${k}')" aria-label="Excluir">${I('trash')}</button></div></div>
@@ -776,7 +817,9 @@ const STEPS = [
       <div class="glass card"><div class="line" style="padding-top:0;margin-bottom:8px"><span class="l"><i class="pdot" style="background:${pcolor(p)};width:12px;height:12px"></i><b>${esc(p)}</b></span></div>
       ${money(`plat|${esc(p)}|v`,o.v)}
       <div class="row2"><div><label>Corridas</label><input inputmode="numeric" placeholder="0" data-path="plat|${esc(p)}|c" value="${fv(o.c)}"></div>
-      <div><label>Taxa / recarga</label><input inputmode="decimal" placeholder="R$ 0,00" data-path="plat|${esc(p)}|r" value="${fv(o.r)}"></div></div></div>`; }).join('') },
+      <div><label>Taxa / recarga</label><input inputmode="decimal" placeholder="R$ 0,00" data-path="plat|${esc(p)}|r" value="${fv(o.r)}"></div></div></div>`; }).join('')
+      + `<div class="glass card"><div class="line" style="padding-top:0;margin-bottom:8px"><span class="l">${IC('gift','#f472b6',1)}<b>Gorjetas</b></span></div>
+      ${money('tips',d.tips)}<small class="muted" style="display:block;margin-top:8px">Some todas as gorjetas do dia (app, Pix ou dinheiro).</small></div>` },
   { t:'Jornada', s:'Tempo online e quilometragem', ic:'clock', c:'#818cf8', r:d=>`<div class="glass card">
       <label>Horas trabalhadas</label><input inputmode="decimal" placeholder="Ex.: 8:30 ou 8,5" data-path="hours" data-t="h" value="${d.hours?hfmt(d.hours).replace('h',''):''}">
       <label>KM rodados no dia</label><input inputmode="decimal" placeholder="Ex.: 180" data-path="km" value="${fv(d.km)}"></div>
@@ -796,12 +839,13 @@ const STEPS = [
       `<button type="button" class="glass mood ${d.mood===k?'on':''}" style="--c:${c}" onclick="wzSet('mood','${d.mood===k?'':k}')">${IC(ic,c)}${l}</button>`).join('')}</div>` },
   { t:'Observações', s:'Opcional — um diário da jornada', ic:'pencil', c:'#60a5fa', r:d=>`<div class="glass card"><textarea data-path="notes" data-t="text" maxlength="1000" placeholder="Ex.: chuva à tarde, trânsito tranquilo de manhã, corrida longa pro aeroporto…">${esc(d.notes)}</textarea></div>
       <div class="note glass">${I('book')}<span>Ajuda a entender no fim do mês por que um dia foi bom ou ruim.</span></div>` },
-  { t:'Resumo', s:'Confira antes de salvar', ic:'check', c:'#3b82f6', r:d=>{ d.fuel=+fuelCalc(d).toFixed(2); const c=dayCalc(d); return `
+  { t:'Resumo', s:'Confira antes de salvar', ic:'check', c:'#3b82f6', r:d=>{ d.fuel=+fuelCalc(d).toFixed(2); const c=dayCalc(d), av=avulsaOn(wz.date); c.net-=av; c.exp+=av; c._av=true; return `
       <div class="glass hero"><div class="lbl">LUCRO LÍQUIDO</div><small class="muted" style="position:relative;text-transform:capitalize">${longDate(wz.date)}</small>
       <div class="big ${c.net>=0?'':'neg'}">${N(c.net)}</div>
       <div class="two"><div class="mini">${IC('arrowUp','#7dd3fc',1)}<div><small>Receita</small><b class="pos">${brl(c.rev)}</b></div></div><div class="mini">${IC('arrowDown','#fb7185',1)}<div><small>Despesas</small><b class="neg">${brl(c.exp+c.fixed)}</b></div></div></div></div>
       <div class="grid3" style="margin-top:12px"><div class="glass met">${IC('clock','#818cf8',1)}<b>${hfmt(c.hours)}</b><small>horas</small></div><div class="glass met">${IC('nav','#22d3ee',1)}<b>${fmt(c.km)}</b><small>km</small></div><div class="glass met">${IC('hash','#a78bfa',1)}<b>${c.rides}</b><small>corridas</small></div></div>
-      ${c.fixed?`<div class="note glass" style="margin-top:12px">${I('info')}<span>Inclui ${brl(c.fixed)} de rateio dos custos fixos.</span></div>`:''}`; } },
+      ${(()=>{ const P=dayProgress(wz.date,c); return P?`<div class="glass card" style="margin-top:12px">${progressHtml(P)}</div>`:''; })()}
+      ${c.fixed||av?`<div class="note glass" style="margin-top:12px">${I('info')}<span>Inclui ${[c.fixed?brl(c.fixed)+' de rateio dos custos fixos':'',av?brl(av)+' de despesas avulsas (Histórico → Despesas)':''].filter(Boolean).join(' e ')}.</span></div>`:''}`; } },
 ];
 function openWizard(date){ date=date||sel; wz={step:0,date,dir:1,d:JSON.parse(JSON.stringify(S.days[date]||emptyDay()))}; renderWz(); $('#wz').classList.add('open'); document.body.style.overflow='hidden'; }
 function closeWz(force){ if(!force && !confirm('Sair sem salvar?')) return; $('#wz').classList.remove('open'); document.body.style.overflow=''; wz=null; }
@@ -834,7 +878,7 @@ function saveWz(){
   const d=wz.d; if(!FUELS.includes(d.fuelType)) d.fuelType=S.settings.fuelType; const F=fuelOf(d.fuelType);
   d.kmL=d.kmL||F.kmL; d.fuelPrice=d.fuelPrice||F.price; d.fuel=+fuelCalc(d).toFixed(2);
   if(F.kmL!==d.kmL||F.price!==d.fuelPrice||S.settings.fuelType!==d.fuelType){ F.kmL=d.kmL; F.price=d.fuelPrice; S.settings.fuelType=d.fuelType; markSet(); }
-  S.days[wz.date]=d; markDay(wz.date); sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); toast('Dia salvo com sucesso');
+  S.days[wz.date]=d; markDay(wz.date); sel=wz.date; save(); closeWz(true); view='painel'; period='dia'; render(true); window.scrollTo(0,0); const P=dayProgress(sel,dayCalc(S.days[sel])); toast(P?(P.pct>=99.95?`Dia salvo · meta batida (${fmt(P.pct,0)}%)`:`Dia salvo · ${fmt(P.pct,0)}% da meta do dia`):'Dia salvo com sucesso', P&&P.pct>=99.95?'trophy':'check');
 }
 const fuelCalc = d => { const f=fuelOf(d.fuelType), kml=d.kmL||f.kmL, pr=d.fuelPrice||f.price; return d.km&&kml ? d.km/kml*pr : 0; };
 function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval'), alt=$('#altout');
