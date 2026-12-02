@@ -151,6 +151,13 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .chip{padding:10px 14px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--stroke);font-weight:600;color:var(--mut);font-size:14px}
 .fuelchips{display:grid;grid-template-columns:1fr 1fr}.fuelchips .chip{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px}.fuelchips svg.i{width:18px;height:18px}
+.catgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.chip.cat{display:flex;flex-direction:column;align-items:center;gap:8px;padding:12px 6px;font-size:12px;text-align:center;line-height:1.2}
+.chip.cat.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+.paygrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.paygrid .chip{display:flex;align-items:center;gap:8px;padding:13px 12px}
+button.line{color:inherit;border-radius:0}
+.line>b{white-space:nowrap;flex:none}
+.wzf .btn.danger{flex:0 0 64px}
 .chip.on{border-color:var(--acc2);color:#fff;background:rgba(59,130,246,.22)}
 .or{display:flex;align-items:center;gap:12px;color:var(--mut);font-size:11px;letter-spacing:.2em;text-transform:uppercase;margin:16px 4px}
 .or::before,.or::after{content:"";flex:1;height:1px;background:var(--stroke)}
@@ -237,6 +244,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 <div class="fade-b"></div>
 <nav class="nav glass" id="nav"></nav>
 <div class="wz" id="wz"><div class="wzh" id="wzh"></div><div class="wzb" id="wzbody"></div><div class="wzf" id="wzf"></div></div>
+<div class="wz" id="ex"><div class="wzh" id="exh"></div><div class="wzb" id="exbody"></div><div class="wzf" id="exf"></div></div>
 <div class="toast glass" id="toast"></div>
 
 <script>
@@ -284,6 +292,11 @@ const ICONS = {
   cloud:'<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
   logout:'<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/>',
   refresh:'<path d="M21 12a9 9 0 0 0-15-6.7L3 8"/><path d="M3 3v5h5M3 12a9 9 0 0 0 15 6.7l3-2.7"/><path d="M16 16h5v5"/>',
+  droplet:'<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
+  wrench:'<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.8-3.8a6 6 0 0 1-7.9 7.9l-6.9 6.9a2.1 2.1 0 0 1-3-3l6.9-6.9a6 6 0 0 1 7.9-7.9z"/>',
+  card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',
+  parking:'<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M9 17V7h4a3 3 0 0 1 0 6H9"/>',
+  file:'<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8"/>',
   shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
 };
 const I = (n, cls='') => `<svg class="i ${cls}" viewBox="0 0 24 24">${ICONS[n]||''}</svg>`;
@@ -292,8 +305,8 @@ const IC = (n, c, sm) => `<span class="ic ${sm?'sm':''}" style="--c:${c}">${I(n)
 /* ================= DADOS ================= */
 const $ = s => document.querySelector(s);
 const KEY = 'meucorre.v1';
-const DEF = { settings:{ name:'', fixedMonthly:0, workDays:26, goal:3000, kmL:10, fuelPrice:5.89, fuelType:'Gasolina', platforms:['Uber','99','inDrive','Particular'] }, days:{} };
-const SYNC0 = () => ({ dirty:{}, del:{}, setDirty:0, last:0, first:true });
+const DEF = { settings:{ name:'', fixedMonthly:0, workDays:26, goal:3000, kmL:10, fuelPrice:5.89, fuelType:'Gasolina', platforms:['Uber','99','inDrive','Particular'], pays:['Cartão','BTG','Mercado Pago','Sicredi Pix'] }, days:{} };
+const SYNC0 = () => ({ dirty:{}, del:{}, edirty:{}, edel:{}, setDirty:0, last:0, first:true });
 let S = load();
 const FUELS = ['Gasolina','Etanol'], FCOL = { Gasolina:'#f59e0b', Etanol:'#22d3ee' };
 function migrateFuels(){ const st=S.settings;
@@ -302,11 +315,13 @@ function migrateFuels(){ const st=S.settings;
   if(!FUELS.includes(st.fuelType)) st.fuelType='Gasolina'; }
 migrateFuels();
 const fuelOf = t => S.settings.fuels[FUELS.includes(t)?t:'Gasolina'];
-function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:r.days||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){} return { ...JSON.parse(JSON.stringify(DEF)), sync:SYNC0() }; }
+function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:r.days||{}, exps:r.exps||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){} return { ...JSON.parse(JSON.stringify(DEF)), exps:{}, sync:SYNC0() }; }
 function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não foi possível salvar neste navegador','info'); } }
 function save(){ saveLocal(); scheduleSync(); }
 const markDay = k => { const t=Date.now(); if(S.days[k]) S.days[k]._u=t; S.sync.dirty[k]=t; delete S.sync.del[k]; };
 const markDel = k => { S.sync.del[k]=Date.now(); delete S.sync.dirty[k]; };
+const markExp = id => { const t=Date.now(); if(S.exps[id]) S.exps[id]._u=t; S.sync.edirty[id]=t; delete S.sync.edel[id]; };
+const markExpDel = id => { S.sync.edel[id]=Date.now(); delete S.sync.edirty[id]; };
 const markSet = () => { S.settings._u=Date.now(); S.sync.setDirty=S.settings._u; };
 
 /* ================= UTIL ================= */
@@ -331,7 +346,12 @@ const PCOL = { 'Uber':'#e2e8f0', '99':'#facc15', 'inDrive':'#a3e635', 'Particula
 const PAL = ['#22d3ee','#c084fc','#f472b6','#fb923c','#2dd4bf'];
 const pcolor = p => PCOL[p] || PAL[[...p].reduce((a,c)=>a+c.charCodeAt(0),0)%PAL.length];
 const MOODS = { bom:['smile','#38bdf8','Bom'], ok:['meh','#a78bfa','Aceitável'], ruim:['frown','#fb7185','Ruim'] };
-const EXP = [ ['fuel','Combustível','fuel','#f59e0b'], ['rec','Taxas / recarga','tag','#a78bfa'], ['food','Alimentação','utensils','#fb7185'], ['other','Outros gastos','box','#94a3b8'], ['fixed','Custos fixos','building','#60a5fa'] ];
+const ECATS = { abast:['Abastecimento','fuel','#f59e0b'], lavagem:['Lavagem','droplet','#22d3ee'], manut:['Manutenção','wrench','#a78bfa'], estac:['Pedágio / estacion.','parking','#60a5fa'], docs:['Documentos / taxas','file','#f472b6'], outros:['Outros','box','#94a3b8'] };
+const PAYCOL = { 'Cartão':'#818cf8', 'BTG':'#3b82f6', 'Mercado Pago':'#22d3ee', 'Sicredi Pix':'#34d399' };
+const paycolor = p => PAYCOL[p] || pcolor(p);
+const expList = () => Object.values(S.exps||{});
+const avulsaOn = k => expList().filter(e=>e.date===k && e.cat!=='abast').reduce((a,e)=>a+(e.v||0),0);
+const EXP = [ ['fuel','Combustível','fuel','#f59e0b'], ['rec','Taxas / recarga','tag','#a78bfa'], ['food','Alimentação','utensils','#fb7185'], ['other','Outros gastos','box','#94a3b8'], ['avulsa','Despesas avulsas','wrench','#a78bfa'], ['fixed','Custos fixos','building','#60a5fa'] ];
 function toast(m, ic='check'){ const t=$('#toast'); t.innerHTML=I(ic)+esc(m); t.classList.add('show'); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove('show'),2200); }
 
 /* ================= CÁLCULOS ================= */
@@ -345,15 +365,17 @@ function dayCalc(d){
   return { rev,rides,rec,fuel,food,other,fixed,exp,net:rev-exp-fixed,km:d.km||0,hours:d.hours||0,per,perC,mood:d.mood };
 }
 function agg(keys){
-  const t={rev:0,exp:0,fixed:0,net:0,km:0,hours:0,rides:0,fuel:0,food:0,other:0,rec:0,per:{},perC:{},n:0,mood:{bom:0,ok:0,ruim:0},best:null};
-  for(const k of keys){ const c=dayCalc(S.days[k]); if(!c) continue; t.n++;
+  const t={rev:0,exp:0,fixed:0,net:0,km:0,hours:0,rides:0,fuel:0,food:0,other:0,rec:0,avulsa:0,per:{},perC:{},n:0,mood:{bom:0,ok:0,ruim:0},best:null};
+  for(const k of keys){ const av=avulsaOn(k); if(av){ t.avulsa+=av; t.exp+=av; t.net-=av; }
+    const c=dayCalc(S.days[k]); if(!c) continue; t.n++;
     for(const f of ['rev','exp','fixed','net','km','hours','rides','fuel','food','other','rec']) t[f]+=c[f];
     for(const [p,v] of Object.entries(c.per)){ t.per[p]=(t.per[p]||0)+v; t.perC[p]=(t.perC[p]||0)+c.perC[p]; }
     if(c.mood) t.mood[c.mood]++;
     if(!t.best || c.net>t.best.net) t.best={k,net:c.net}; }
   return t;
 }
-const monthKeys = mk => Object.keys(S.days).filter(k=>k.startsWith(mk)).sort();
+const monthKeys = mk => [...new Set([...Object.keys(S.days), ...expList().map(e=>e.date)])].filter(k=>k&&k.startsWith(mk)).sort();
+const dayKeys = mk => Object.keys(S.days).filter(k=>k.startsWith(mk)).sort();
 function monthInfo(mk){
   const [y,m]=mk.split('-').map(Number), last=new Date(y,m,0).getDate(), tk=today();
   const cur=tk.slice(0,7)===mk, past=mk<tk.slice(0,7);
@@ -373,7 +395,7 @@ const keyOf = (y,m,d) => `${y}-${String(m).padStart(2,'0')}-${String(d).padStart
 function projChart(mi){
   const W=340,H=190,pl=4,pr=4,pt=22,pb=22, goal=S.settings.goal||0;
   const cum=[0]; let s=0;
-  for(let d=1; d<=mi.last; d++){ const c=dayCalc(S.days[keyOf(mi.y,mi.m,d)]); if(c) s+=c.net; cum[d]=s; }
+  for(let d=1; d<=mi.last; d++){ const k=keyOf(mi.y,mi.m,d), c=dayCalc(S.days[k]); if(c) s+=c.net; s-=avulsaOn(k); cum[d]=s; }
   const upto=mi.elapsed;
   const vals=cum.slice(0,upto+1).concat([mi.proj,goal]);
   const ymax=Math.max(10,...vals)*1.12, ymin=Math.min(0,...vals);
@@ -398,9 +420,9 @@ function projChart(mi){
 function dailyBars(mi){
   const W=340,H=150,pb=18,pt=6, n=mi.last, bw=(W)/n;
   const data=[...Array(n)].map((_,i)=>dayCalc(S.days[keyOf(mi.y,mi.m,i+1)]));
-  const max=Math.max(10,...data.map(c=>c?Math.max(c.rev,c.exp+c.fixed):0));
+  const max=Math.max(10,...data.map((c,i)=>{ const av=avulsaOn(keyOf(mi.y,mi.m,i+1)); return c?Math.max(c.rev,c.exp+c.fixed+av):av; }));
   const h=v=>(v/max)*(H-pb-pt);
-  const bars=data.map((c,i)=>{ if(!c) return ''; const x=i*bw, w=Math.max(2,bw*.36), e=c.exp+c.fixed;
+  const bars=data.map((c,i)=>{ const av=avulsaOn(keyOf(mi.y,mi.m,i+1)); if(!c&&!av) return ''; c=c||{rev:0,exp:0,fixed:0}; const x=i*bw, w=Math.max(2,bw*.36), e=c.exp+c.fixed+av;
     return `<rect class="grow" style="animation-delay:${i*15}ms" x="${x+bw*.12}" y="${H-pb-h(c.rev)}" width="${w}" height="${h(c.rev)}" rx="2" fill="url(#gb)"/>
             <rect class="grow" style="animation-delay:${i*15+60}ms" x="${x+bw*.12+w+1}" y="${H-pb-h(e)}" width="${w}" height="${h(e)}" rx="2" fill="#fb7185" opacity=".85"/>`; }).join('');
   const ticks=[1,8,15,22,n].map(d=>`<text x="${(d-.5)*bw}" y="${H-3}" text-anchor="middle">${d}</text>`).join('');
@@ -609,8 +631,16 @@ function fuelSave(){ markSet(); save(); toast('Combustíveis atualizados','fuel'
 /* ================= LANÇAMENTOS ================= */
 function shiftMonth(n){ const d=parseISO(lancMonth+'-01'); d.setMonth(d.getMonth()+n); lancMonth=iso(d).slice(0,7); render(true); }
 function delDay(k){ if(!confirm('Excluir o lançamento de '+longDate(k)+'?')) return; delete S.days[k]; markDel(k); save(); render(false); toast('Lançamento excluído','trash'); }
+let lancTab='dias';
+function setLancTab(t){ lancTab=t; render(false); }
 function lanc(){
-  const keys=monthKeys(lancMonth).reverse(), a=agg(keys);
+  const head=`<div class="top"><h1>Histórico</h1>${lancTab==='desp'?`<button class="btn sm" onclick="openExp()">${I('plus')}Despesa</button>`:''}</div>
+  <div class="seg glass" style="margin-bottom:16px"><i class="pill" style="width:calc((100% - 10px)/2);transform:translateX(${lancTab==='desp'?100:0}%)"></i>${[['dias','Dias trabalhados'],['desp','Despesas']].map(([k,l])=>`<button class="${lancTab===k?'on':''}" onclick="setLancTab('${k}')">${l}</button>`).join('')}</div>
+  <div class="glass monthnav"><button class="iconbtn" onclick="shiftMonth(-1)">${I('chevL')}</button><b>${monthName(lancMonth)}</b><button class="iconbtn" onclick="shiftMonth(1)">${I('chevR')}</button></div>`;
+  return head + (lancTab==='desp' ? despView() : lancDias());
+}
+function lancDias(){
+  const keys=dayKeys(lancMonth).reverse(), a=agg(keys);
   const list=keys.map(k=>{ const d=S.days[k], c=dayCalc(d), md=MOODS[d.mood];
     const rows=Object.entries(d.plat||{}).filter(([,o])=>o.v).map(([p,o])=>`<div class="line"><span class="l"><i class="pdot" style="background:${pcolor(p)}"></i><span>${esc(p)} <small class="muted">${o.c?o.c+' corridas':''}</small></span></span><b class="pos">+${brl(o.v)}</b></div>`).join('')
       + EXP.filter(e=>c[e[0]]>0).map(([kk,l,ic,col])=>`<div class="line"><span class="l">${IC(ic,col,1)}<span>${l}${kk==='fuel'&&d.fuelType?` <small class="muted">${d.fuelType}</small>`:''}${kk==='other'&&d.otherDesc?` <small class="muted">${esc(d.otherDesc)}</small>`:''}</span></span><b class="neg">-${brl(c[kk])}</b></div>`).join('');
@@ -619,12 +649,82 @@ function lanc(){
       ${rows}
       <div class="chipsrow"><span>${I('clock')}${hfmt(c.hours)}</span><span>${I('nav')}${fmt(c.km)} km</span><span>${I('hash')}${c.rides} corridas</span></div>
       ${d.notes?`<div class="note glass" style="margin:12px 0 0">${I('book')}<span>${esc(d.notes)}</span></div>`:''}</div>`; }).join('');
-  return `<div class="top"><h1>Lançamentos</h1></div>
-  <div class="glass monthnav"><button class="iconbtn" onclick="shiftMonth(-1)">${I('chevL')}</button><b>${monthName(lancMonth)}</b><button class="iconbtn" onclick="shiftMonth(1)">${I('chevR')}</button></div>
-  ${keys.length?`<div class="glass hero"><div class="lbl">LUCRO DO MÊS</div><div class="big ${a.net>=0?'':'neg'}">${N(a.net)}</div>
+  return `${keys.length?`<div class="glass hero"><div class="lbl">LUCRO DO MÊS</div><div class="big ${a.net>=0?'':'neg'}">${N(a.net)}</div>
     <div class="grid3" style="position:relative">${Object.entries(MOODS).map(([k,[ic,c,l]])=>`<div class="mini" style="flex-direction:column;gap:6px;text-align:center">${IC(ic,c,1)}<div><b>${a.mood[k]}</b><small>${l}</small></div></div>`).join('')}</div></div>`:''}
   ${list || `<div class="glass card empty">${IC('list','#60a5fa')}<b style="color:var(--tx)">Nenhum lançamento neste mês</b></div>`}`;
 }
+
+/* ================= DESPESAS ================= */
+function despView(){
+  const mk=lancMonth, list=expList().filter(e=>e.date&&e.date.startsWith(mk)).sort((a,b)=>b.date.localeCompare(a.date)||(b._u||0)-(a._u||0));
+  const total=list.reduce((a,e)=>a+e.v,0);
+  const byCat={}, byPay={}; list.forEach(e=>{ byCat[e.cat]=(byCat[e.cat]||0)+e.v; byPay[e.pay||'—']=(byPay[e.pay||'—']||0)+e.v; });
+  const fills=list.filter(e=>e.cat==='abast'), fillV=fills.reduce((a,e)=>a+e.v,0), fillL=fills.reduce((a,e)=>a+(e.liters||0),0);
+  const byFuel={}; fills.forEach(e=>{ const f=e.fuelType||'Gasolina'; byFuel[f]=byFuel[f]||{v:0,l:0}; byFuel[f].v+=e.v; byFuel[f].l+=e.liters||0; });
+  const est=dayKeys(mk).reduce((a,k)=>a+(dayCalc(S.days[k]).fuel||0),0);
+  const bar=(l,v,max,c,ic)=>`<div class="bar"><div class="bl"><span>${ic?IC(ic,c,1):`<i class="pdot" style="background:${c}"></i>`}${esc(l)}</span><b>${brl(v)} <small class="muted">${total?Math.round(v/total*100):0}%</small></b></div><div class="bt"><div class="bf growx" style="width:${v/max*100}%;background:${c}"></div></div></div>`;
+  const cmax=Math.max(1,...Object.values(byCat)), pmax=Math.max(1,...Object.values(byPay));
+  if(!list.length) return `<div class="glass card empty">${IC('receipt','#60a5fa')}<b style="color:var(--tx);font-size:17px">Nenhuma despesa neste mês</b><p style="margin:6px 0 16px">Lance abastecimentos, lavagem, manutenção…</p><button class="btn" onclick="openExp()">${I('plus')}Nova despesa</button></div>`;
+  // agrupar por data
+  const groups={}; list.forEach(e=>(groups[e.date]=groups[e.date]||[]).push(e));
+  return `<div class="glass hero"><div class="lbl">GASTO NO MÊS</div><div class="big neg">${N(total)}</div>
+      <span class="badge flat">${I('receipt')}${list.length} despesa${list.length>1?'s':''}</span>
+      <div class="two"><div class="mini">${IC('fuel','#f59e0b',1)}<div><small>Abastecido</small><b>${brl(fillV)}</b></div></div><div class="mini">${IC('wrench','#a78bfa',1)}<div><small>Outras</small><b>${brl(total-fillV)}</b></div></div></div></div>
+
+    ${fills.length||est?`<h2>${I('fuel')}Combustível no mês</h2><div class="glass card">
+      ${Object.entries(byFuel).map(([f,o])=>`<div class="line"><span class="l">${IC('fuel',FCOL[f]||'#f59e0b',1)}<span>${f}<br><small class="muted">${o.l?`${fmt(o.l)} L · média ${brl(o.v/o.l)}/L`:'litros não informados'}</small></span></span><b>${brl(o.v)}</b></div>`).join('')}
+      <div class="line"><span class="l">${IC('nav','#60a5fa',1)}<span>Estimado pelos km rodados<br><small class="muted">o que entra no lucro dos dias</small></span></span><b>${brl(est)}</b></div>
+      ${fillV&&est?`<div class="note glass" style="margin:12px 0 0">${I('info')}<span>${fillV>est?`Você abasteceu <b style="color:var(--tx)">${brl(fillV-est)}</b> a mais do que rodou — sobra no tanque ou o consumo real está pior que o cadastrado.`:`Você rodou <b style="color:var(--tx)">${brl(est-fillV)}</b> a mais do que abasteceu no mês — usou o que já tinha no tanque.`}</span></div>`:''}
+    </div>`:''}
+
+    <h2>${I('pie')}Por categoria</h2><div class="glass card">${Object.entries(byCat).sort((a,b)=>b[1]-a[1]).map(([c,v])=>{ const C=ECATS[c]||ECATS.outros; return bar(C[0],v,cmax,C[2],C[1]); }).join('')}</div>
+    <h2>${I('card')}Por forma de pagamento</h2><div class="glass card">${Object.entries(byPay).sort((a,b)=>b[1]-a[1]).map(([p,v])=>bar(p,v,pmax,paycolor(p))).join('')}</div>
+
+    <h2>${I('list')}Lançamentos</h2>
+    ${Object.entries(groups).map(([d,es])=>`<div class="glass card"><div class="dayh"><b>${longDate(d)}</b><small class="muted">${brl(es.reduce((a,e)=>a+e.v,0))}</small></div>
+      ${es.map(e=>{ const C=ECATS[e.cat]||ECATS.outros; return `<button class="line" style="width:100%;text-align:left" onclick="openExp('${e.id}')"><span class="l">${IC(C[1],e.cat==='abast'?(FCOL[e.fuelType]||C[2]):C[2],1)}<span>${e.cat==='abast'?`Abastecimento · ${e.fuelType||'Gasolina'}`:C[0]}${e.desc?` <small class="muted">${esc(e.desc)}</small>`:''}<br><small class="muted"><i class="pdot" style="display:inline-block;width:7px;height:7px;background:${paycolor(e.pay)};margin-right:5px"></i>${esc(e.pay||'—')}${e.liters?` · ${fmt(e.liters)} L · ${brl(e.v/e.liters)}/L`:''}</small></span></span><b class="neg">-${brl(e.v)}</b></button>`; }).join('')}</div>`).join('')}`;
+}
+
+let ex=null;
+function openExp(id){
+  const e = id && S.exps[id] ? JSON.parse(JSON.stringify(S.exps[id])) : { id:'', date: lancMonth===today().slice(0,7)?today():lancMonth+'-01', cat:'abast', v:0, pay:S.settings.lastPay||S.settings.pays[0], fuelType:S.settings.fuelType||'Gasolina', liters:0, desc:'', updPrice:true };
+  ex=e; renderExp(); $('#ex').classList.add('open'); document.body.style.overflow='hidden';
+}
+function closeExp(){ $('#ex').classList.remove('open'); document.body.style.overflow=''; ex=null; }
+function readExp(){ const g=k=>$('#ex [data-x="'+k+'"]'); if(!g('v')) return;
+  ex.v=num(g('v').value); ex.date=g('date').value||ex.date; ex.desc=g('desc').value.trim();
+  if(g('liters')) ex.liters=num(g('liters').value); const u=g('upd'); if(u) ex.updPrice=u.checked; }
+function exSet(k,v){ readExp(); ex[k]=v; renderExp(); }
+function exLive(){ const l=num($('#ex [data-x="liters"]')?.value), v=num($('#ex [data-x="v"]').value), o=$('#exppl'); if(o) o.innerHTML = l&&v ? `= <b style="color:var(--tx)">${brl(v/l)}</b> por litro` : 'Informe os litros para saber o preço por litro'; }
+function renderExp(){
+  const e=ex, isF=e.cat==='abast';
+  $('#exh').innerHTML=`<div class="t"><button class="iconbtn glass" onclick="closeExp()" aria-label="Fechar">${I('x')}</button><div><b>${e.id?'Editar despesa':'Nova despesa'}</b></div><span style="width:44px"></span></div>`;
+  $('#exbody').innerHTML=`<div class="stepin">
+    <div class="glass card"><label>Categoria</label><div class="catgrid">${Object.entries(ECATS).map(([k,[l,ic,c]])=>`<button type="button" class="chip cat ${e.cat===k?'on':''}" style="--c:${c}" onclick="exSet('cat','${k}')">${IC(ic,c,1)}<span>${l}</span></button>`).join('')}</div></div>
+    <div class="glass card"><label>Valor</label><div class="money"><span>R$</span><input class="big" data-x="v" inputmode="decimal" placeholder="0,00" value="${fv(e.v)}" oninput="exLive()"></div>
+    ${isF?`<label>Combustível</label><div class="chips fuelchips">${FUELS.map(t=>`<button type="button" class="chip ${e.fuelType===t?'on':''}" onclick="exSet('fuelType','${t}')">${I('fuel')}${t}</button>`).join('')}</div>
+      <label>Litros (opcional)</label><input data-x="liters" inputmode="decimal" placeholder="Ex.: 32,5" value="${fv(e.liters)}" oninput="exLive()"><small class="muted" id="exppl" style="display:block;margin-top:8px"></small>
+      <label style="display:flex;align-items:center;gap:10px;font-weight:500;margin-top:14px"><input type="checkbox" data-x="upd" ${e.updPrice!==false?'checked':''} style="width:20px;height:20px;accent-color:#3b82f6">Atualizar o preço ${e.fuelType==='Etanol'?'do etanol':'da gasolina'} no comparativo</label>`:''}
+    </div>
+    <div class="glass card"><label>Forma de pagamento</label><div class="paygrid">${S.settings.pays.map(p=>`<button type="button" class="chip ${e.pay===p?'on':''}" onclick="exSet('pay','${esc(p)}')"><i class="pdot" style="background:${paycolor(p)}"></i>${esc(p)}</button>`).join('')}</div>
+      <label>Data</label><div class="datewrap"><input type="date" data-x="date" value="${e.date}">${I('calendar')}</div>
+      <label>Descrição (opcional)</label><input data-x="desc" placeholder="${isF?'Ex.: posto da esquina':'Ex.: lavagem completa'}" value="${esc(e.desc)}"></div>
+    <div class="note glass">${I('info')}<span>${isF?'Abastecimentos <b style="color:var(--tx)">não entram no lucro do dia</b> — o combustível já é calculado pelos km rodados. Aqui é para controlar quanto e como você pagou.':'Essa despesa <b style="color:var(--tx)">entra no lucro</b> do dia escolhido.'}</span></div></div>`;
+  $('#exf').innerHTML=`${e.id?`<button class="btn danger" onclick="delExp()">${I('trash')}</button>`:''}<button class="btn main" onclick="saveExp()">${I('check')}Salvar</button>`;
+  exLive();
+}
+function saveExp(){
+  readExp(); const e=ex;
+  if(!e.v){ toast('Informe o valor','info'); return; }
+  if(!e.id) e.id = Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+  if(e.cat!=='abast'){ delete e.fuelType; delete e.liters; }
+  const upd=e.updPrice; delete e.updPrice;
+  S.exps[e.id]=e; markExp(e.id);
+  if(S.settings.lastPay!==e.pay){ S.settings.lastPay=e.pay; markSet(); }
+  if(e.cat==='abast' && upd && e.liters){ const f=fuelOf(e.fuelType), pr=+(e.v/e.liters).toFixed(2); if(f.price!==pr){ f.price=pr; markSet(); } }
+  lancMonth=e.date.slice(0,7); lancTab='desp'; save(); closeExp(); view='lanc'; render(false); toast('Despesa salva');
+}
+function delExp(){ if(!confirm('Excluir esta despesa?')) return; delete S.exps[ex.id]; markExpDel(ex.id); save(); closeExp(); render(false); toast('Despesa excluída','trash'); }
 
 /* ================= AJUSTES ================= */
 function mais(){
@@ -637,6 +737,7 @@ function mais(){
   <h2>${I('fuel')}Combustíveis</h2>
   ${fuelCard()}
   ${sec('layers','#a78bfa','Plataformas',`<label>Separadas por vírgula</label><input data-s="platforms" data-t="text" value="${esc(s.platforms.join(', '))}">`)}
+  ${sec('card','#818cf8','Formas de pagamento',`<label>Separadas por vírgula</label><input data-s="pays" data-t="text" value="${esc(s.pays.join(', '))}">`)}
   <button class="btn w" onclick="saveSettings()">${I('check')}Salvar ajustes</button>
   <h2>${I('cloud')}Nuvem</h2>
   <div class="glass card">${!sb?'<span class="muted">Sincronização indisponível (sem conexão ao abrir o app).</span>': user?`
@@ -656,12 +757,13 @@ function saveSettings(){
   document.querySelectorAll('[data-s]').forEach(el=>{ const k=el.dataset.s, t=el.dataset.t;
     S.settings[k] = t==='text' ? el.value.split(',').map(x=>x.trim()).filter(Boolean) : t==='str' ? el.value.trim() : num(el.value); });
   if(!S.settings.platforms.length) S.settings.platforms=[...DEF.settings.platforms];
+  if(!S.settings.pays||!S.settings.pays.length) S.settings.pays=[...DEF.settings.pays];
   markSet(); save(); render(false); toast('Ajustes salvos');
 }
 function exportData(){ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`meu-corre-backup-${today()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); toast('Backup exportado','download'); }
 function importData(f){ if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const j=JSON.parse(r.result); if(!j.days) throw 0;
-  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days,sync:S.sync}; migrateFuels(); Object.keys(S.days).forEach(markDay); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
-function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days); S={...JSON.parse(JSON.stringify(DEF)),sync:S.sync}; migrateFuels(); ks.forEach(markDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
+  if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:j.days,exps:j.exps||{},sync:S.sync}; migrateFuels(); Object.keys(S.days).forEach(markDay); Object.keys(S.exps).forEach(markExp); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
+function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days), es=Object.keys(S.exps); S={...JSON.parse(JSON.stringify(DEF)),exps:{},sync:S.sync}; migrateFuels(); ks.forEach(markDel); es.forEach(markExpDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
 
 /* ================= ASSISTENTE DE LANÇAMENTO ================= */
 let wz=null;
@@ -757,11 +859,17 @@ async function sync(manual){
   if(syncing){ syncAgain=true; return; }
   syncing=true; setSync('sync');
   try{
-    if(S.sync.first){ for(const k of Object.keys(S.days)) if(!S.sync.dirty[k]) S.sync.dirty[k]=S.days[k]._u||Date.now(); if(!S.sync.setDirty) S.sync.setDirty=Date.now(); }
+    if(S.sync.first){ for(const k of Object.keys(S.days)) if(!S.sync.dirty[k]) S.sync.dirty[k]=S.days[k]._u||Date.now(); for(const k of Object.keys(S.exps)) if(!S.sync.edirty[k]) S.sync.edirty[k]=S.exps[k]._u||Date.now(); if(!S.sync.setDirty) S.sync.setDirty=Date.now(); }
     const dirty={...S.sync.dirty}, del={...S.sync.del}, setD=S.sync.setDirty;
     const rows=[...Object.entries(dirty).filter(([k])=>S.days[k]).map(([k,t])=>({ user_id:user.id, day:k, data:S.days[k], deleted:false, updated_at:new Date(t).toISOString() })),
                 ...Object.entries(del).map(([k,t])=>({ user_id:user.id, day:k, data:{}, deleted:true, updated_at:new Date(t).toISOString() }))];
     if(rows.length){ const {error}=await sb.from('days').upsert(rows,{onConflict:'user_id,day'}); if(error) throw error; }
+    const ed={...S.sync.edirty}, edl={...S.sync.edel};
+    const erows=[...Object.entries(ed).filter(([k])=>S.exps[k]).map(([k,t])=>({ user_id:user.id, id:k, data:S.exps[k], deleted:false, updated_at:new Date(t).toISOString() })),
+                 ...Object.entries(edl).map(([k,t])=>({ user_id:user.id, id:k, data:{}, deleted:true, updated_at:new Date(t).toISOString() }))];
+    if(erows.length){ const {error}=await sb.from('expenses').upsert(erows,{onConflict:'user_id,id'}); if(error) throw error; }
+    for(const [k,t] of Object.entries(ed)) if(S.sync.edirty[k]===t) delete S.sync.edirty[k];
+    for(const [k,t] of Object.entries(edl)) if(S.sync.edel[k]===t) delete S.sync.edel[k];
     if(setD){ const {error}=await sb.from('settings').upsert({ user_id:user.id, data:S.settings, updated_at:new Date(setD).toISOString() },{onConflict:'user_id'}); if(error) throw error; }
     for(const [k,t] of Object.entries(dirty)) if(S.sync.dirty[k]===t) delete S.sync.dirty[k];
     for(const [k,t] of Object.entries(del)) if(S.sync.del[k]===t) delete S.sync.del[k];
@@ -773,10 +881,15 @@ async function sync(manual){
       const lt=S.days[k]?._u||0;
       if(r.deleted){ if(S.days[k] && lt<=t){ delete S.days[k]; changed=true; } }
       else if(!S.days[k] || lt<t){ S.days[k]={...r.data,_u:t}; changed=true; } }
+    const {data:re,error:e3}=await sb.from('expenses').select('id,data,deleted,updated_at'); if(e3) throw e3;
+    for(const r of re){ const k=r.id, t=Date.parse(r.updated_at); if(S.sync.edirty[k]||S.sync.edel[k]) continue;
+      const lt=S.exps[k]?._u||0;
+      if(r.deleted){ if(S.exps[k] && lt<=t){ delete S.exps[k]; changed=true; } }
+      else if(!S.exps[k] || lt<t){ S.exps[k]={...r.data,_u:t}; changed=true; } }
     const {data:rs,error:e2}=await sb.from('settings').select('data,updated_at').maybeSingle(); if(e2) throw e2;
     if(rs && !S.sync.setDirty){ const t=Date.parse(rs.updated_at); if((S.settings._u||0)<t){ S.settings={...DEF.settings,...rs.data,_u:t}; migrateFuels(); changed=true; } }
     S.sync.first=false; S.sync.last=Date.now(); saveLocal(); setSync('ok');
-    if(changed && !wz) render(false);
+    if(changed && !wz && !ex) render(false);
     if(manual) toast('Tudo sincronizado','cloud');
   }catch(e){ console.error(e); setSync('err', e.message||'falha'); if(manual) toast('Erro ao sincronizar','info'); }
   finally{ syncing=false; if(syncAgain){ syncAgain=false; scheduleSync(); } }
