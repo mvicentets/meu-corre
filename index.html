@@ -150,6 +150,8 @@ input[type=date]::-webkit-date-and-time-value{text-align:left}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .shiftchips{display:grid;grid-template-columns:repeat(3,1fr)}.shiftchips.four{grid-template-columns:repeat(2,1fr)}.shiftchips .chip{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;position:relative}.shiftchips svg.i{width:22px;height:22px}.shiftchips .chip.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}.shiftchips .chip.on svg.i{color:var(--c)}.shiftchips .chip i.dot{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:#7dd3fc}
+.cumh{display:block;margin-top:6px;font-size:12.5px;color:var(--mut)}.cumh b{color:#7dd3fc}.cumh.bad b{color:#fb7185}
+.swrow{display:flex;align-items:center;gap:12px;cursor:pointer}.swrow input{display:none}.swrow .sw{flex:none;width:46px;height:28px;border-radius:20px;background:rgba(255,255,255,.12);position:relative;transition:.25s}.swrow .sw:after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;transition:.25s}.swrow input:checked+.sw{background:var(--acc)}.swrow input:checked+.sw:after{transform:translateX(18px)}
 .shiftb{border-top:1px solid var(--stroke);margin-top:12px;padding-top:12px}.shifth{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:4px}.shifth small{order:3;flex-basis:100%}.shifth .acts{display:flex;gap:6px;margin-left:auto}.shtag{display:inline-flex;align-items:center;gap:6px;padding:5px 10px;border-radius:10px;font-size:13px;font-weight:700;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent)}.shtag svg.i{width:15px;height:15px}
 .chip{padding:10px 14px;border-radius:13px;background:rgba(255,255,255,.04);border:1px solid var(--stroke);font-weight:600;color:var(--mut);font-size:14px}
 .fuelchips{display:grid;grid-template-columns:1fr 1fr}.fuelchips .chip{display:flex;align-items:center;justify-content:center;gap:8px;padding:14px}.fuelchips svg.i{width:18px;height:18px}
@@ -839,6 +841,7 @@ const money = (path,val,id='') => `<div class="money"><span>R$</span><input clas
 const STEPS = [
   { t:'Data e turno', s:'Escolha o dia e o turno do lançamento', ic:'calendar', c:'#3b82f6', r:()=>{ const day=S.days[wz.date], has=shiftKeys(day), opts=has.includes('dia')?['dia',...SH3]:SH3, others=has.filter(s=>s!==wz.shift); return `<div class="glass card"><label>Data</label><div class="datewrap"><input type="date" value="${wz.date}" max="${today()}" onchange="wzDate(this.value)">${I('calendar')}</div>
       <label>Turno</label><div class="chips shiftchips ${opts.length>3?'four':''}">${opts.map(s=>`<button type="button" class="chip ${wz.shift===s?'on':''}" style="--c:${SHIFTS[s][2]}" onclick="wzShift('${s}')">${has.includes(s)?'<i class="dot"></i>':''}${I(SHIFTS[s][1])}${shLabel(s)}</button>`).join('')}</div></div>
+      ${wz.prev.length?`<div class="glass card"><label class="swrow"><input type="checkbox" ${wz.cum?'checked':''} onchange="wzCum(this.checked)"><span class="sw"></span><span style="flex:1"><b>Digitar o total acumulado do dia</b><br><small class="muted">${wz.cum?`Digite o total que o app mostra agora. Eu desconto o que já foi lançado (${wz.prev.map(([s])=>shLabel(s)).join(', ')}).`:'Digite só o que fez neste turno.'}</small></span></label></div>`:''}
       ${has.includes(wz.shift)?`<div class="note glass">${I('info')}<span>O turno <b style="color:var(--tx)">${shLabel(wz.shift)}</b> desse dia já foi lançado. Você está editando ele.</span></div>`
         : others.length?`<div class="note glass">${I('layers')}<span>Já lançado nesse dia: <b style="color:var(--tx)">${others.map(shLabel).join(', ')}</b>. Este turno vai somar no total do dia.</span></div>`:''}`; } },
   { t:'Ganhos', s:'Quanto entrou em cada plataforma', ic:'wallet', c:'#22d3ee', r:d=>S.settings.platforms.map(p=>{ const o=d.plat[p]||{}; return `
@@ -876,9 +879,22 @@ const STEPS = [
       ${(()=>{ const P=dayProgress(wz.date,c); return P?`<div class="glass card" style="margin-top:12px">${progressHtml(P)}</div>`:''; })()}
       ${c.fixed||av?`<div class="note glass" style="margin-top:12px">${I('info')}<span>Inclui ${[c.fixed?brl(c.fixed)+' de rateio dos custos fixos':'',av?brl(av)+' de despesas avulsas (Histórico → Despesas)':''].filter(Boolean).join(' e ')}.</span></div>`:''}`; } },
 ];
+const CUMX = new Set(['kmL','fuelPrice']);
+const getP = (o,p) => p.reduce((a,k)=>a&&a[k],o);
+function prevOf(k,s){ const sh=shiftsOf(S.days[k]), i=SH3.indexOf(s); return i<0?[]:SH3.slice(0,i).filter(x=>sh[x]).map(x=>[x,sh[x]]); }
+function setPrev(){ wz.prev=prevOf(wz.date,wz.shift); wz.cum=S.settings.cumul!==false && wz.prev.length>0; }
+const baseOf = p => wz.cum ? wz.prev.reduce((a,[,e])=>a+(+getP(e,p)||0),0) : 0;
+function wzCum(v){ S.settings.cumul=v; markSet(); save(); setPrev(); wz.dir=0; renderWz(); }
+function cumDecorate(){ if(!wz.cum) return;
+  document.querySelectorAll('#wzbody [data-path]').forEach(el=>{ const t=el.dataset.t, p=el.dataset.path.split('|').map(x=>x.replace(/&amp;/g,'&')); if(t==='text'||CUMX.has(p[0])) return;
+    const b=baseOf(p); if(!b) return; const own=+getP(wz.d,p)||0; el.dataset.base=b; el.dataset.h=t==='h'?1:'';
+    el.value = t==='h' ? hfmt(own+b).replace('h','') : fv(own+b);
+    const h=document.createElement('small'); h.className='cumh'; (el.parentElement.classList.contains('money')?el.parentElement:el).after(h); el._h=h; cumHint(el); el.addEventListener('input',()=>cumHint(el)); }); }
+function cumHint(el){ const b=+el.dataset.base, isH=!!el.dataset.h, raw=isH?hrs(el.value):num(el.value), d=raw-b, money=/\|v$|\|r$|^tips$|^food$|^other$/.test(el.dataset.path), f=v=>isH?hfmt(v):money?brl(v):fmt(v,el.dataset.path.endsWith('|c')?0:1);
+  el._h.className='cumh'+(d<0?' bad':''); el._h.innerHTML = d<0 ? `Menor que o já lançado (${f(b)})` : `Antes ${f(b)} · <b>turno ${f(d)}</b>`; }
 const loadEntry = (k,s) => JSON.parse(JSON.stringify(shiftsOf(S.days[k])[s]||emptyDay()));
 function defShift(k){ const has=shiftKeys(S.days[k]); if(k===today()){ const h=new Date().getHours(), s=h<11?'manha':h<16?'almoco':'noite'; if(!has.includes(s)) return s; } return SH3.find(s=>!has.includes(s)) || (k===today()?(new Date().getHours()<11?'manha':new Date().getHours()<16?'almoco':'noite'):'noite'); }
-function openWizard(date,shift){ date=date||sel; shift=shift||defShift(date); wz={step:0,date,shift,dir:1,d:loadEntry(date,shift)}; renderWz(); $('#wz').classList.add('open'); document.body.style.overflow='hidden'; }
+function openWizard(date,shift){ date=date||sel; shift=shift||defShift(date); wz={step:0,date,shift,dir:1,d:loadEntry(date,shift)}; setPrev(); renderWz(); $('#wz').classList.add('open'); document.body.style.overflow='hidden'; }
 function closeWz(force){ if(!force && !confirm('Sair sem salvar?')) return; $('#wz').classList.remove('open'); document.body.style.overflow=''; wz=null; }
 function renderWz(){
   const n=STEPS.length, st=STEPS[wz.step], i=wz.step, last=i===n-1;
@@ -890,19 +906,19 @@ function renderWz(){
   $('#wzf').innerHTML=`<button class="btn ghost" onclick="wzNav(-1)" ${i===0?'disabled':''}>${I('chevL')}Voltar</button>
     ${last||i===0?'':`<button class="btn ghost" onclick="wzSkip()">Pular</button>`}
     <button class="btn main" onclick="wzNav(1)">${last?I('check')+'Salvar':'Próximo'+I('chevR')}</button>`;
-  body.scrollTop=0; if(st.after) st.after(); countUp();
+  body.scrollTop=0; cumDecorate(); if(st.after) st.after(); countUp();
 }
 function readStep(){
   document.querySelectorAll('#wzbody [data-path]').forEach(el=>{
     const p=el.dataset.path.split('|').map(x=>x.replace(/&amp;/g,'&')), t=el.dataset.t;
-    const v= t==='text' ? el.value.trim() : t==='h' ? hrs(el.value) : num(el.value);
+    let v= t==='text' ? el.value.trim() : t==='h' ? hrs(el.value) : num(el.value); if(el.dataset.base) v=Math.max(0,+(v-num(el.dataset.base)).toFixed(4));
     let o=wz.d; for(let i=0;i<p.length-1;i++){ o[p[i]]=o[p[i]]||{}; o=o[p[i]]; } o[p[p.length-1]]=v;
   });
 }
 function wzFuel(t){ readStep(); const f=fuelOf(t); wz.d.fuelType=t; wz.d.kmL=f.kmL; wz.d.fuelPrice=f.price; wz.dir=0; renderWz(); }
 function wzSet(k,v){ readStep(); wz.d[k]=v; wz.dir=0; renderWz(); }
-function wzDate(v){ if(!v) return; wz.date=v; wz.shift=defShift(v); wz.d=loadEntry(v,wz.shift); wz.dir=0; renderWz(); }
-function wzShift(s){ wz.shift=s; wz.d=loadEntry(wz.date,s); wz.dir=0; renderWz(); }
+function wzDate(v){ if(!v) return; wz.date=v; wz.shift=defShift(v); wz.d=loadEntry(v,wz.shift); setPrev(); wz.dir=0; renderWz(); }
+function wzShift(s){ wz.shift=s; wz.d=loadEntry(wz.date,s); setPrev(); wz.dir=0; renderWz(); }
 function wzSkip(){ wz.step++; wz.dir=1; renderWz(); }
 function wzNav(dir){ readStep(); if(dir>0 && wz.step===STEPS.length-1) return saveWz(); wz.step=Math.max(0,wz.step+dir); wz.dir=dir; renderWz(); }
 function saveWz(){
@@ -915,7 +931,8 @@ function saveWz(){
 const fuelCalc = d => { const f=fuelOf(d.fuelType), kml=d.kmL||f.kmL, pr=d.fuelPrice||f.price; return d.km&&kml ? d.km/kml*pr : 0; };
 function est(){ const km=wz.d.km, kml=num($('#ekml').value), pr=num($('#eprice').value), o=$('#estout'), v=$('#estval'), alt=$('#altout');
   const val = km&&kml ? km/kml*pr : 0; v.textContent=brl(val);
-  o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km ÷ ${fmt(kml)} km/L × ${brl(pr)}`;
+  o.textContent = !km ? 'Informe os km na etapa "Jornada" para calcular.' : !kml||!pr ? 'Preencha consumo e preço.' : `${fmt(km)} km neste turno ÷ ${fmt(kml)} km/L × ${brl(pr)}`;
+  if(wz.prev.length && km){ const pf=wz.prev.reduce((a,[,e])=>a+(e.fuel||0),0); o.textContent+=` · no dia todo: ${brl(pf+val)}`; }
   const ot = wz.d.fuelType==='Etanol'?'Gasolina':'Etanol', of=fuelOf(ot);
   if(km && val && of.kmL && of.price){ const av=km/of.kmL*of.price, diff=av-val, better=diff>0.005;
     alt.innerHTML=`<div class="note glass" style="border-color:${better?'rgba(125,211,252,.35)':'rgba(251,113,133,.35)'}">${IC(better?'check':'info',better?'#7dd3fc':'#fb7185',1)}<span>Se fosse com <b style="color:var(--tx)">${ot.toLowerCase()}</b> (${fmt(of.kmL)} km/L a ${brl(of.price)}), o gasto seria <b style="color:var(--tx)">${brl(av)}</b>.<br>${Math.abs(diff)<0.005?'Dá na mesma hoje.':better?`Você <b class="pos">economizou ${brl(diff)}</b> abastecendo com ${wz.d.fuelType.toLowerCase()}.`:`Com ${ot.toLowerCase()} você <b class="neg">gastaria ${brl(-diff)} a menos</b>.`}</span></div>`;
