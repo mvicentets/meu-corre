@@ -322,18 +322,30 @@ function migrateFuels(){ const st=S.settings;
   if(!st.fuels||!st.fuels.Gasolina||!st.fuels.Etanol){ const k=st.kmL||10;
     st.fuels={ Gasolina:{ kmL:k, price:st.fuelPrice||5.89 }, Etanol:{ kmL:+(k*0.7).toFixed(1), price:3.99 }, ...(st.fuels||{}) }; }
   if(!FUELS.includes(st.fuelType)) st.fuelType='Gasolina'; }
-migrateFuels();
+migrateFuels(); initSetTrack();
 const fuelOf = t => S.settings.fuels[FUELS.includes(t)?t:'Gasolina'];
 function normDay(d){ if(!d||d.t) return d; const {_u,...e}=d; return _u?{t:{dia:e},_u}:{t:{dia:e}}; }
-const normDays = o => { const r={}; for(const [k,d] of Object.entries(o||{})) r[k]=normDay(d); return r; };
-function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:normDays(r.days), exps:r.exps||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){} return { ...JSON.parse(JSON.stringify(DEF)), exps:{}, sync:SYNC0() }; }
+function normDays(o){ const r={}; for(const [k,d] of Object.entries(o||{})) r[k]=normDay(d); return r; }
+function load(){ try{ const r=JSON.parse(localStorage.getItem(KEY)); if(r) return { settings:{...DEF.settings,...r.settings}, days:normDays(r.days), exps:r.exps||{}, sync:{...SYNC0(),...(r.sync||{})} }; }catch(e){ console.error('load',e); try{ const raw=localStorage.getItem(KEY); if(raw) localStorage.setItem(KEY+'.bak-'+Date.now(), raw); }catch(_){} } return { ...JSON.parse(JSON.stringify(DEF)), exps:{}, sync:SYNC0() }; }
 function saveLocal(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){ toast('Não foi possível salvar neste navegador','info'); } }
 function save(){ saveLocal(); scheduleSync(); }
 const markDay = k => { const t=Date.now(); if(S.days[k]) S.days[k]._u=t; S.sync.dirty[k]=t; delete S.sync.del[k]; };
 const markDel = k => { S.sync.del[k]=Date.now(); delete S.sync.dirty[k]; };
 const markExp = id => { const t=Date.now(); if(S.exps[id]) S.exps[id]._u=t; S.sync.edirty[id]=t; delete S.sync.edel[id]; };
 const markExpDel = id => { S.sync.edel[id]=Date.now(); delete S.sync.edirty[id]; };
-const markSet = () => { S.settings._u=Date.now(); S.sync.setDirty=S.settings._u; };
+function SKEYS(){ return Object.keys(S.settings).filter(k=>k!=='_k'&&k!=='_u'); }
+function initSetTrack(){ const st=S.settings; st._k=st._k||{}; S.sync.snap=S.sync.snap||{};
+  for(const k of SKEYS()){ if(st._k[k]==null) st._k[k]=st._u||0; if(S.sync.snap[k]==null) S.sync.snap[k]=JSON.stringify(st[k]); } }
+function markSet(){ initSetTrack(); const t=Date.now(); let ch=false;
+  for(const k of SKEYS()){ const j=JSON.stringify(S.settings[k]); if(S.sync.snap[k]!==j){ S.settings._k[k]=t; S.sync.snap[k]=j; ch=true; } }
+  if(ch){ S.settings._u=t; S.sync.setDirty=t; } }
+function mergeSettings(r, rt){ initSetTrack(); const lk=S.settings._k, rk=r._k||{}; let changed=false, newer=false;
+  for(const k of new Set([...Object.keys(r),...SKEYS()])){ if(k==='_k'||k==='_u') continue;
+    const a=lk[k]||0, b=k in r ? (rk[k]||rt) : 0;
+    if(k in r && b>a){ S.settings[k]=r[k]; lk[k]=b; S.sync.snap[k]=JSON.stringify(r[k]); changed=true; }
+    else if(a>b) newer=true; }
+  if(changed){ S.settings._u=Math.max(S.settings._u||0, rt); migrateFuels(); }
+  return { changed, newer }; }
 
 /* ================= UTIL ================= */
 const brl = n => (n < -0.004 ? '-' : '') + 'R$ ' + Math.abs(n||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -687,7 +699,7 @@ function fuelCard(){
     <small class="muted" style="display:block;margin-top:12px">Atualize o preço quando passar no posto. O consumo é o que o seu carro faz com cada um.</small></div>`;
 }
 function fuelEdit(el){ S.settings.fuels[el.dataset.fuel][el.dataset.k]=num(el.value); $('#fcres').innerHTML=fuelVerdict(); }
-function fuelSave(){ markSet(); save(); toast('Combustíveis atualizados','fuel'); }
+function fuelSave(){ markSet(); saveLocal(); if(sb&&user){ clearTimeout(syncTimer); sync(); } toast('Combustíveis atualizados','fuel'); }
 
 /* ================= LANÇAMENTOS ================= */
 function shiftMonth(n){ const d=parseISO(lancMonth+'-01'); d.setMonth(d.getMonth()+n); lancMonth=iso(d).slice(0,7); render(true); }
@@ -797,16 +809,16 @@ function delExp(){ if(!confirm('Excluir esta despesa?')) return; delete S.exps[e
 
 /* ================= AJUSTES ================= */
 function mais(){
-  const s=S.settings, F=(k,l,h,ph,mode='decimal')=>`<label>${l}</label>${h?`<span class="hint">${h}</span>`:''}<input inputmode="${mode}" data-s="${k}" value="${fv(s[k])}" placeholder="${ph||'0'}">`;
+  const s=S.settings, F=(k,l,h,ph,mode='decimal')=>`<label>${l}</label>${h?`<span class="hint">${h}</span>`:''}<input inputmode="${mode}" data-s="${k}" onchange="saveSettings(1)" value="${fv(s[k])}" placeholder="${ph||'0'}">`;
   const sec=(ic,c,t,body)=>`<div class="glass card"><div class="line" style="padding-top:0;margin-bottom:6px"><span class="l">${IC(ic,c,1)}<b>${t}</b></span></div>${body}</div>`;
   return `<div class="top"><h1>Ajustes</h1></div>
-  ${sec('smile','#60a5fa','Perfil',`<label>Seu nome</label><input data-s="name" data-t="str" value="${esc(s.name)}" placeholder="Como quer ser chamado">`)}
+  ${sec('smile','#60a5fa','Perfil',`<label>Seu nome</label><input data-s="name" data-t="str" onchange="saveSettings(1)" value="${esc(s.name)}" placeholder="Como quer ser chamado">`)}
   ${sec('target','#7dd3fc','Meta',F('goal','Meta mensal de lucro líquido (R$)','Usada no anel de meta e na projeção.'))}
   ${sec('building','#818cf8','Custos fixos',F('fixedMonthly','Custos fixos por mês (R$)','Parcela/aluguel do carro, seguro, IPVA ÷ 12, internet, manutenção média…')+F('workDays','Dias de trabalho por mês','O fixo é dividido por esse número e descontado em cada dia lançado.','26','numeric')+(s.workDays&&s.fixedMonthly?`<div class="note glass" style="margin:12px 0 0">${I('info')}<span>= <b style="color:var(--tx)">${brl(s.fixedMonthly/s.workDays)}</b> por dia trabalhado</span></div>`:''))}
   <h2>${I('fuel')}Combustíveis</h2>
   ${fuelCard()}
-  ${sec('layers','#a78bfa','Plataformas',`<label>Separadas por vírgula</label><input data-s="platforms" data-t="text" value="${esc(s.platforms.join(', '))}">`)}
-  ${sec('card','#818cf8','Formas de pagamento',`<label>Separadas por vírgula</label><input data-s="pays" data-t="text" value="${esc(s.pays.join(', '))}">`)}
+  ${sec('layers','#a78bfa','Plataformas',`<label>Separadas por vírgula</label><input data-s="platforms" data-t="text" onchange="saveSettings(1)" value="${esc(s.platforms.join(', '))}">`)}
+  ${sec('card','#818cf8','Formas de pagamento',`<label>Separadas por vírgula</label><input data-s="pays" data-t="text" onchange="saveSettings(1)" value="${esc(s.pays.join(', '))}">`)}
   <button class="btn w" onclick="saveSettings()">${I('check')}Salvar ajustes</button>
   <h2>${I('cloud')}Nuvem</h2>
   <div class="glass card">${!sb?'<span class="muted">Sincronização indisponível (sem conexão ao abrir o app).</span>': user?`
@@ -822,12 +834,13 @@ function mais(){
   </div>
   <p class="muted" style="text-align:center;margin-top:16px"><small>${Object.keys(S.days).length} dia(s) registrados · Meu Corre</small></p>`;
 }
-function saveSettings(){
+function saveSettings(auto){
   document.querySelectorAll('[data-s]').forEach(el=>{ const k=el.dataset.s, t=el.dataset.t;
     S.settings[k] = t==='text' ? el.value.split(',').map(x=>x.trim()).filter(Boolean) : t==='str' ? el.value.trim() : num(el.value); });
   if(!S.settings.platforms.length) S.settings.platforms=[...DEF.settings.platforms];
   if(!S.settings.pays||!S.settings.pays.length) S.settings.pays=[...DEF.settings.pays];
-  markSet(); save(); render(false); toast('Ajustes salvos');
+  markSet(); saveLocal(); if(sb&&user){ clearTimeout(syncTimer); sync(); }
+  if(auto) toast('Salvo','check'); else { render(false); toast('Ajustes salvos'); }
 }
 function exportData(){ const b=new Blob([JSON.stringify(S,null,2)],{type:'application/json'}); const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=`meu-corre-backup-${today()}.json`; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); toast('Backup exportado','download'); }
 function importData(f){ if(!f) return; const r=new FileReader(); r.onload=()=>{ try{ const j=JSON.parse(r.result); if(!j.days) throw 0;
@@ -952,7 +965,7 @@ async function sync(manual){
   if(syncing){ syncAgain=true; return; }
   syncing=true; setSync('sync');
   try{
-    if(S.sync.first){ for(const k of Object.keys(S.days)) if(!S.sync.dirty[k]) S.sync.dirty[k]=S.days[k]._u||Date.now(); for(const k of Object.keys(S.exps)) if(!S.sync.edirty[k]) S.sync.edirty[k]=S.exps[k]._u||Date.now(); if(!S.sync.setDirty) S.sync.setDirty=Date.now(); }
+    if(S.sync.first){ for(const k of Object.keys(S.days)) if(!S.sync.dirty[k]) S.sync.dirty[k]=S.days[k]._u||Date.now(); for(const k of Object.keys(S.exps)) if(!S.sync.edirty[k]) S.sync.edirty[k]=S.exps[k]._u||Date.now(); }
     const dirty={...S.sync.dirty}, del={...S.sync.del}, setD=S.sync.setDirty;
     const rows=[...Object.entries(dirty).filter(([k])=>S.days[k]).map(([k,t])=>({ user_id:user.id, day:k, data:S.days[k], deleted:false, updated_at:new Date(t).toISOString() })),
                 ...Object.entries(del).map(([k,t])=>({ user_id:user.id, day:k, data:{}, deleted:true, updated_at:new Date(t).toISOString() }))];
@@ -963,7 +976,10 @@ async function sync(manual){
     if(erows.length){ const {error}=await sb.from('expenses').upsert(erows,{onConflict:'user_id,id'}); if(error) throw error; }
     for(const [k,t] of Object.entries(ed)) if(S.sync.edirty[k]===t) delete S.sync.edirty[k];
     for(const [k,t] of Object.entries(edl)) if(S.sync.edel[k]===t) delete S.sync.edel[k];
-    if(setD){ const {error}=await sb.from('settings').upsert({ user_id:user.id, data:S.settings, updated_at:new Date(setD).toISOString() },{onConflict:'user_id'}); if(error) throw error; }
+    const {data:rs,error:e2}=await sb.from('settings').select('data,updated_at').maybeSingle(); if(e2) throw e2;
+    let setChanged=false, setNewer=!rs;
+    if(rs){ const m=mergeSettings(rs.data||{}, Date.parse(rs.updated_at)); setChanged=m.changed; setNewer=m.newer; }
+    if(setD || setNewer){ const {error}=await sb.from('settings').upsert({ user_id:user.id, data:S.settings, updated_at:new Date(Math.max(setD||0, S.settings._u||0, Date.now())).toISOString() },{onConflict:'user_id'}); if(error) throw error; }
     for(const [k,t] of Object.entries(dirty)) if(S.sync.dirty[k]===t) delete S.sync.dirty[k];
     for(const [k,t] of Object.entries(del)) if(S.sync.del[k]===t) delete S.sync.del[k];
     if(S.sync.setDirty===setD) S.sync.setDirty=0;
@@ -979,8 +995,7 @@ async function sync(manual){
       const lt=S.exps[k]?._u||0;
       if(r.deleted){ if(S.exps[k] && lt<=t){ delete S.exps[k]; changed=true; } }
       else if(!S.exps[k] || lt<t){ S.exps[k]={...r.data,_u:t}; changed=true; } }
-    const {data:rs,error:e2}=await sb.from('settings').select('data,updated_at').maybeSingle(); if(e2) throw e2;
-    if(rs && !S.sync.setDirty){ const t=Date.parse(rs.updated_at); if((S.settings._u||0)<t){ S.settings={...DEF.settings,...rs.data,_u:t}; migrateFuels(); changed=true; } }
+    if(setChanged) changed=true;
     S.sync.first=false; S.sync.last=Date.now(); saveLocal(); setSync('ok');
     if(changed && !wz && !ex) render(false);
     if(manual) toast('Tudo sincronizado','cloud');
@@ -1016,7 +1031,7 @@ async function boot(){
     if(!user && !skip){ renderNav(); showLogin(); return; }
   }
   render(true);
-  if(sb){ window.addEventListener('online',()=>sync()); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') sync(); }); }
+  if(sb){ window.addEventListener('online',()=>sync()); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') sync(); else { saveLocal(); if(S.sync.setDirty||Object.keys(S.sync.dirty).length||Object.keys(S.sync.edirty).length) sync(); } }); window.addEventListener('pagehide',()=>saveLocal()); }
   if(user) sync();
 }
 boot();
