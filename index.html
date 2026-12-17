@@ -138,7 +138,7 @@ h2 svg.i{width:15px;height:15px;color:var(--acc2)}
 
 label{display:block;font-weight:600;font-size:14px;margin:14px 0 7px;color:#cfd8f0}label:first-child{margin-top:0}
 .hint{display:block;color:var(--mut);font-size:12px;margin:-3px 0 7px}
-input,textarea{font-size:16px;width:100%;background:rgba(5,10,25,.45);border:1px solid var(--stroke);border-radius:14px;padding:13px 14px;outline:none;transition:border .2s,box-shadow .2s}
+input,textarea,select{font-size:16px;width:100%;background:rgba(5,10,25,.45);border:1px solid var(--stroke);border-radius:14px;padding:13px 14px;outline:none;transition:border .2s,box-shadow .2s}
 input:focus,textarea:focus{border-color:var(--acc2);box-shadow:0 0 0 4px rgba(59,130,246,.18)}
 input::placeholder,textarea::placeholder{color:var(--dim)}
 .money{position:relative}.money span{position:absolute;left:18px;top:50%;transform:translateY(-50%);color:var(--mut);font-weight:700;font-size:18px}
@@ -148,6 +148,10 @@ input[type=date]{color-scheme:dark;min-height:54px;-webkit-appearance:none;appea
 input[type=date]::-webkit-date-and-time-value{text-align:left}
 .datewrap{position:relative}.datewrap svg.i{position:absolute;right:16px;top:50%;transform:translateY(-50%);color:var(--acc2);pointer-events:none}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+select{-webkit-appearance:none;appearance:none;color:var(--tx)}
+.ocrr{border-top:1px solid var(--stroke);margin-top:14px;padding-top:6px}.ocrr .tagp{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#7dd3fc}
+.ocrd{padding:13px 14px;border-radius:14px;border:1px solid var(--stroke);font-size:15px;min-height:50px;display:flex;align-items:center}.ocrd.warn{border-color:rgba(245,158,11,.6);color:#fbbf24}
+.ocrr details{margin-top:10px;font-size:12px;color:var(--mut)}.ocrr pre{white-space:pre-wrap;font-size:11px;max-height:160px;overflow:auto;background:rgba(0,0,0,.25);padding:8px;border-radius:10px;margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:8px}
 .shiftchips{display:grid;grid-template-columns:repeat(3,1fr)}.shiftchips.four{grid-template-columns:repeat(2,1fr)}.shiftchips .chip{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;position:relative}.shiftchips svg.i{width:22px;height:22px}.shiftchips .chip.on{border-color:var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}.shiftchips .chip.on svg.i{color:var(--c)}.shiftchips .chip i.dot{position:absolute;top:8px;right:8px;width:7px;height:7px;border-radius:50%;background:#7dd3fc}
 .cumh{display:block;margin-top:6px;font-size:12.5px;color:var(--mut)}.cumh b{color:#7dd3fc}.cumh.bad b{color:#fb7185}
@@ -847,6 +851,72 @@ function importData(f){ if(!f) return; const r=new FileReader(); r.onload=()=>{ 
   if(!confirm('Substituir os dados atuais pelo backup?')) return; S={settings:{...DEF.settings,...j.settings},days:normDays(j.days),exps:j.exps||{},sync:S.sync}; migrateFuels(); Object.keys(S.days).forEach(markDay); Object.keys(S.exps).forEach(markExp); markSet(); save(); render(false); toast('Backup restaurado','upload'); }catch(e){ toast('Arquivo inválido','info'); } }; r.readAsText(f); }
 function wipe(){ if(!confirm('Apagar TODOS os lançamentos e ajustes? Não dá pra desfazer (a não ser que tenha backup).')) return; const ks=Object.keys(S.days), es=Object.keys(S.exps); S={...JSON.parse(JSON.stringify(DEF)),exps:{},sync:S.sync}; migrateFuels(); ks.forEach(markDel); es.forEach(markExpDel); markSet(); save(); render(false); toast('Dados apagados','trash'); }
 
+/* ================= LER PRINTS (leitor de texto grátis, roda no aparelho) ================= */
+let ocrW=null, ocrRes=[];
+async function ocrWorker(st){ if(ocrW) return ocrW;
+  if(!window.Tesseract){ st('Baixando o leitor de prints (só na primeira vez)…');
+    await new Promise((ok,err)=>{ const sc=document.createElement('script'); sc.src='https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; sc.onload=ok; sc.onerror=()=>err(new Error('sem internet para baixar o leitor')); document.head.appendChild(sc); }); }
+  st('Preparando o leitor…'); ocrW=await Tesseract.createWorker('por'); return ocrW; }
+const MESES=['jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'];
+const moneyIn = x => { const m=String(x||'').match(/R\$\s?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)/); return m?num(m[1]):0; };
+function ocrParse(t){
+  const L=t.split('\n').map(x=>x.trim()).filter(Boolean), idx=re=>L.findIndex(x=>re.test(x));
+  const r={raw:t.trim(), plat:'', v:0, c:0, r:0, hours:0, km:0, date:'', week:false};
+  r.week=/\d{1,2}\s+de\s+[a-zç]{3,}\.?\s*[-–]\s*\d{1,2}\s+de/i.test(t);
+  const dm=!r.week && t.match(/(\d{1,2})\s+de\s+(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?(?:\s+de\s+(\d{4}))?/i);
+  if(dm) r.date=keyOf(+(dm[3]||wz.date.slice(0,4)), MESES.indexOf(dm[2].toLowerCase())+1, +dm[1]);
+  const hm=t.match(/(\d{1,2})\s*h\s*(\d{1,2})\s*m/i);
+  if(/seus ganhos|viagens/i.test(t)){ r.plat='Uber';
+    const i=idx(/seus ganhos/i); r.v=i>=0?moneyIn(L[i]):0; if(!r.v) r.v=L.map(moneyIn).find(Boolean)||0;
+    if(hm) r.hours=+hm[1]+(+hm[2])/60;
+    const j=idx(/viagens/i); if(j>=0) for(const x of L.slice(j,j+3)){ const n=x.replace(/\d{1,2}\s*h\s*\d{1,2}\s*m/i,'').replace(/viagens|online/ig,'').match(/\b(\d{1,3})\b/); if(n){ r.c=+n[1]; break; } }
+  } else if(/pedidos|plano de renda|comiss[aã]o do servi|ganhos l[ií]quidos/i.test(t)){ r.plat='inDrive';
+    const tar=idx(/tarifas/i), com=idx(/comiss/i), liq=idx(/ganhos l[ií]quidos/i);
+    const vt=tar>=0?moneyIn(L[tar]):0, vc=com>=0?moneyIn(L[com]):0, vl=liq>=0?(moneyIn(L[liq])||(liq>0?moneyIn(L[liq-1]):0)):0;
+    if(vt){ r.v=vt; r.r=vc; } else r.v=vl;
+    const p=idx(/pedidos/i); if(p>0){ const n=L[p-1].match(/^\D*?(\d{1,3})\b/); if(n) r.c=+n[1]; }
+    if(hm) r.hours=+hm[1]+(+hm[2])/60;
+  } else if(/dist[aâ]ncia|tempo|altitude|m[aá]xima|(segunda|ter[cç]a|quarta|quinta|sexta|s[aá]bado|domingo),?\s+\d{1,2}\s+de/i.test(t)){ r.plat='Carro';
+    const km=t.match(/(\d{1,4}[.,]\d)\s*k\s?m\b/i); if(km) r.km=num(km[1]);
+    const tm=t.match(/\b(\d{1,2}):(\d{2})\s*h/i); if(tm) r.hours=+tm[1]+(+tm[2])/60;
+  } else if(/\b99\b/.test(t)){ r.plat='99'; r.v=L.map(moneyIn).find(Boolean)||0; if(hm) r.hours=+hm[1]+(+hm[2])/60; }
+  return r; }
+function ocrCard(){ return `<div class="glass card" id="ocrbox"><div class="line" style="padding-top:0"><span class="l">${IC('sparkles','#60a5fa',1)}<span><b>Ler prints dos apps</b><br><small class="muted">Uber, 99, inDrive e tela do carro. Grátis, lido no próprio aparelho.</small></span></span></div>
+    <input type="file" id="ocrfile" accept="image/*" multiple style="display:none" onchange="ocrRun(this.files);this.value=''">
+    <button type="button" class="btn ghost w" style="margin-top:12px" onclick="$('#ocrfile').click()">${I('upload')}${ocrRes.length?'Adicionar mais prints':'Escolher prints'}</button><div id="ocrout">${ocrResHtml()}</div></div>`; }
+function ocrResHtml(){ if(!ocrRes.length) return '';
+  return ocrRes.map((r,i)=>{ const opts=[...new Set(['',...S.settings.platforms,...(r.plat&&r.plat!=='Carro'?[r.plat]:[]),'Carro'])], car=r.plat==='Carro', dt=r.week?'Semana inteira':r.date?shortDate(r.date):'Não achei';
+    const fld=(k,l,v,h)=>`<div><label>${l}</label><input inputmode="decimal" data-o="${i}|${k}"${h?' data-t="h"':''} value="${h?(v?hfmt(v).replace('h',''):''):fv(v)}" placeholder="—" oninput="ocrEdit(this)"></div>`;
+    return `<div class="ocrr"><span class="tagp">${I('check')}Print ${i+1}</span>
+      <div class="row2"><div><label>Plataforma</label><select data-o="${i}|plat" onchange="ocrEdit(this)">${opts.map(p=>`<option value="${esc(p)}" ${r.plat===p?'selected':''}>${p?esc(p==='Carro'?'Tela do carro':p):'Não reconheci'}</option>`).join('')}</select></div>
+      <div><label>Dia do print</label><div class="ocrd ${r.date&&r.date!==wz.date?'warn':''}">${dt}</div></div></div>
+      ${car?`<div class="row2">${fld('km','KM rodados',r.km)}${fld('hours','Tempo',r.hours,1)}</div>`
+        :`<div class="row2">${fld('v','Ganhos (R$)',r.v)}${fld('c','Corridas',r.c)}</div><div class="row2">${fld('r','Taxa / comissão',r.r)}${fld('hours','Tempo online',r.hours,1)}</div>`}
+      ${r.date&&r.date!==wz.date?`<small style="color:#fbbf24;display:block;margin-top:8px">Esse print parece ser de ${shortDate(r.date)}, mas o lançamento é de ${shortDate(wz.date)}.</small>`:''}
+      ${car&&!r.km&&!r.hours?`<small style="color:#fbbf24;display:block;margin-top:8px">Não consegui ler os números da foto. Digite os km e o tempo aqui.</small>`:''}
+      <details><summary>Ver texto lido</summary><pre>${esc(r.raw)}</pre></details></div>`; }).join('')
+    + `<div class="row2" style="margin-top:14px"><button type="button" class="btn ghost" onclick="ocrRes=[];$('#ocrout').innerHTML=''">${I('x')}Limpar</button><button type="button" class="btn" onclick="ocrApply()">${I('check')}Preencher</button></div>`; }
+function ocrEdit(el){ const [i,k]=el.dataset.o.split('|'), r=ocrRes[+i];
+  if(k==='plat'){ r.plat=el.value; $('#ocrout').innerHTML=ocrResHtml(); return; }
+  r[k]= el.dataset.t==='h' ? hrs(el.value) : num(el.value); }
+async function ocrRun(files){ if(!files||!files.length) return; const out=$('#ocrout'), arr=[...files];
+  const st=m=>{ out.innerHTML=ocrResHtml()+`<div class="note glass" style="margin-top:12px">${I('refresh')}<span>${m}</span></div>`; };
+  try{ const w=await ocrWorker(st);
+    for(let i=0;i<arr.length;i++){ st(`Lendo print ${i+1} de ${arr.length}…`); const {data}=await w.recognize(arr[i]); ocrRes.push(ocrParse(data.text||'')); }
+    out.innerHTML=ocrResHtml(); const b=$('#ocrbox .btn.ghost.w'); if(b) b.innerHTML=I('upload')+'Adicionar mais prints';
+  }catch(e){ console.error(e); st('Não consegui ler: '+(e.message||e)); } }
+function ocrApply(){ readStep();
+  const setT=(path,total)=>{ const p=path.split('|'), b=wz.cum?baseOf(p):0; let o=wz.d; for(let i=0;i<p.length-1;i++){ o[p[i]]=o[p[i]]||{}; o=o[p[i]]; } o[p[p.length-1]]=Math.max(0,+(total-b).toFixed(4)); };
+  let n=0, hCar=0, hMax=0, km=0; const off=[];
+  for(const r of ocrRes){ if(!r.plat) continue;
+    if(r.plat==='Carro'){ if(r.km) km=r.km; if(r.hours) hCar=r.hours; n++; continue; }
+    if(r.v) setT(`plat|${r.plat}|v`,r.v); if(r.c) setT(`plat|${r.plat}|c`,r.c); if(r.r) setT(`plat|${r.plat}|r`,r.r); if(r.hours) hMax=Math.max(hMax,r.hours); n++;
+    if(!S.settings.platforms.includes(r.plat)) off.push(r.plat); }
+  const h=hCar||hMax; if(h) setT('hours',h); if(km) setT('km',km);
+  ocrRes=[]; wz.dir=0; renderWz();
+  toast(n?`${n} print(s) lido(s). Confira os valores`:'Nenhum print reconhecido','check');
+  if(off.length) setTimeout(()=>toast(`${[...new Set(off)].join(', ')} não está nas suas plataformas (Ajustes)`,'info'),2300); }
+
 /* ================= ASSISTENTE DE LANÇAMENTO ================= */
 let wz=null;
 const emptyDay = () => ({ plat:{}, km:0, hours:0, fuel:0, fuelType:S.settings.fuelType, food:0, other:0, otherDesc:'', mood:'', notes:'' });
@@ -857,7 +927,7 @@ const STEPS = [
       ${wz.prev.length?`<div class="glass card"><label class="swrow"><input type="checkbox" ${wz.cum?'checked':''} onchange="wzCum(this.checked)"><span class="sw"></span><span style="flex:1"><b>Digitar o total acumulado do dia</b><br><small class="muted">${wz.cum?`Digite o total que o app mostra agora. Eu desconto o que já foi lançado (${wz.prev.map(([s])=>shLabel(s)).join(', ')}).`:'Digite só o que fez neste turno.'}</small></span></label></div>`:''}
       ${has.includes(wz.shift)?`<div class="note glass">${I('info')}<span>O turno <b style="color:var(--tx)">${shLabel(wz.shift)}</b> desse dia já foi lançado. Você está editando ele.</span></div>`
         : others.length?`<div class="note glass">${I('layers')}<span>Já lançado nesse dia: <b style="color:var(--tx)">${others.map(shLabel).join(', ')}</b>. Este turno vai somar no total do dia.</span></div>`:''}`; } },
-  { t:'Ganhos', s:'Quanto entrou em cada plataforma', ic:'wallet', c:'#22d3ee', r:d=>S.settings.platforms.map(p=>{ const o=d.plat[p]||{}; return `
+  { t:'Ganhos', s:'Quanto entrou em cada plataforma', ic:'wallet', c:'#22d3ee', r:d=>ocrCard()+S.settings.platforms.map(p=>{ const o=d.plat[p]||{}; return `
       <div class="glass card"><div class="line" style="padding-top:0;margin-bottom:8px"><span class="l"><i class="pdot" style="background:${pcolor(p)};width:12px;height:12px"></i><b>${esc(p)}</b></span></div>
       ${money(`plat|${esc(p)}|v`,o.v)}
       <div class="row2"><div><label>Corridas</label><input inputmode="numeric" placeholder="0" data-path="plat|${esc(p)}|c" value="${fv(o.c)}"></div>
@@ -907,7 +977,7 @@ function cumHint(el){ const b=+el.dataset.base, isH=!!el.dataset.h, raw=isH?hrs(
   el._h.className='cumh'+(d<0?' bad':''); el._h.innerHTML = d<0 ? `Menor que o já lançado (${f(b)})` : `Antes ${f(b)} · <b>turno ${f(d)}</b>`; }
 const loadEntry = (k,s) => JSON.parse(JSON.stringify(shiftsOf(S.days[k])[s]||emptyDay()));
 function defShift(k){ const has=shiftKeys(S.days[k]); if(k===today()){ const h=new Date().getHours(), s=h<11?'manha':h<16?'almoco':'noite'; if(!has.includes(s)) return s; } return SH3.find(s=>!has.includes(s)) || (k===today()?(new Date().getHours()<11?'manha':new Date().getHours()<16?'almoco':'noite'):'noite'); }
-function openWizard(date,shift){ date=date||sel; shift=shift||defShift(date); wz={step:0,date,shift,dir:1,d:loadEntry(date,shift)}; setPrev(); renderWz(); $('#wz').classList.add('open'); document.body.style.overflow='hidden'; }
+function openWizard(date,shift){ date=date||sel; shift=shift||defShift(date); wz={step:0,date,shift,dir:1,d:loadEntry(date,shift)}; setPrev(); ocrRes=[]; renderWz(); $('#wz').classList.add('open'); document.body.style.overflow='hidden'; }
 function closeWz(force){ if(!force && !confirm('Sair sem salvar?')) return; $('#wz').classList.remove('open'); document.body.style.overflow=''; wz=null; }
 function renderWz(){
   const n=STEPS.length, st=STEPS[wz.step], i=wz.step, last=i===n-1;
